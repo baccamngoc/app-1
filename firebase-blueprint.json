@@ -1,0 +1,232 @@
+{
+  "entities": {
+    "Book": {
+      "title": "Book",
+      "description": "Metadata and synced reading progress for a user's imported story or document.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "title": {
+          "type": "string",
+          "description": "Book or story title."
+        },
+        "author": {
+          "type": "string",
+          "description": "Author name or empty/fallback label."
+        },
+        "format": {
+          "type": "string",
+          "enum": ["EPUB", "MOBI", "AZW3", "PDF", "DOCX", "DOC", "TXT", "HTML", "ZIP", "CBZ", "SEVEN_Z", "RAR"],
+          "description": "Detected document format."
+        },
+        "fileName": {
+          "type": "string",
+          "description": "Original imported filename."
+        },
+        "fileHash": {
+          "type": "string",
+          "description": "SHA-256 content hash for deduplication and re-linking."
+        },
+        "fileSizeBytes": {
+          "type": "integer",
+          "description": "Size of imported file in bytes."
+        },
+        "totalUnits": {
+          "type": "integer",
+          "description": "Total chapters, sections, or pages."
+        },
+        "currentUnitIndex": {
+          "type": "integer",
+          "description": "Zero-based index of the current chapter or page."
+        },
+        "scrollOffset": {
+          "type": "integer",
+          "description": "Vertical scroll item/pixel offset inside the reader."
+        },
+        "progressPercent": {
+          "type": "number",
+          "description": "Reading completion percentage between 0 and 100."
+        },
+        "favorite": {
+          "type": "boolean",
+          "description": "Whether the book is starred/pinned by the reader."
+        },
+        "lastReadAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest reading session (clients submit FieldValue.serverTimestamp())."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server creation timestamp (clients submit FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp (clients submit FieldValue.serverTimestamp())."
+        },
+        "sourceType": {
+          "type": "string",
+          "enum": ["LOCAL", "DRIVE_FILE", "URL_LINK"],
+          "description": "Origin of the book (local file, Google Drive file, or direct/share URL)."
+        },
+        "driveFileId": {
+          "type": "string",
+          "description": "Optional Google Drive file ID for online streaming and on-demand offline download."
+        },
+        "sourceUrl": {
+          "type": "string",
+          "description": "Optional source URL or share link for online streaming and on-demand offline download."
+        },
+        "googleDoc": {
+          "type": "boolean",
+          "description": "Whether the Drive resource is a native Google Doc requiring DOCX export."
+        }
+      },
+      "required": [
+        "userId",
+        "title",
+        "author",
+        "format",
+        "fileName",
+        "fileHash",
+        "fileSizeBytes",
+        "totalUnits",
+        "currentUnitIndex",
+        "scrollOffset",
+        "progressPercent",
+        "favorite",
+        "lastReadAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Bookmark": {
+      "title": "Bookmark",
+      "description": "A saved reading position and optional note inside a book.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "bookId": {
+          "type": "string",
+          "description": "Parent book document ID."
+        },
+        "unitIndex": {
+          "type": "integer",
+          "description": "Zero-based chapter or page index."
+        },
+        "unitTitle": {
+          "type": "string",
+          "description": "Chapter title or page label."
+        },
+        "excerpt": {
+          "type": "string",
+          "description": "Short excerpt around the bookmarked line."
+        },
+        "note": {
+          "type": "string",
+          "description": "User note attached to the bookmark."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server creation timestamp (clients submit FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp (clients submit FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "bookId",
+        "unitIndex",
+        "unitTitle",
+        "excerpt",
+        "note",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ReaderPreferences": {
+      "title": "ReaderPreferences",
+      "description": "Synced reading display settings including night mode, typography, and spacing.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "themeMode": {
+          "type": "string",
+          "enum": ["WARM_PAPER", "SEPIA", "NIGHT", "OLED"],
+          "description": "Selected reading theme palette."
+        },
+        "fontFamily": {
+          "type": "string",
+          "enum": ["LITERATA", "LORA", "BE_VIETNAM_PRO", "PLAYFAIR"],
+          "description": "Selected reading body font."
+        },
+        "fontSizeSp": {
+          "type": "integer",
+          "description": "Body font size in sp (14..32)."
+        },
+        "lineHeightPercent": {
+          "type": "integer",
+          "description": "Line height multiplier percentage (120..220)."
+        },
+        "horizontalMarginDp": {
+          "type": "integer",
+          "description": "Horizontal reading margin in dp (8..40)."
+        },
+        "warmFilterPercent": {
+          "type": "integer",
+          "description": "Eye-comfort amber warmth overlay strength (0..50)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server creation timestamp (clients submit FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp (clients submit FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "themeMode",
+        "fontFamily",
+        "fontSizeSp",
+        "lineHeightPercent",
+        "horizontalMarginDp",
+        "warmFilterPercent",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/books/{bookId}": {
+      "schema": { "$ref": "#/entities/Book" },
+      "description": "User-owned imported stories and reading progress."
+    },
+    "/users/{userId}/books/{bookId}/bookmarks/{bookmarkId}": {
+      "schema": { "$ref": "#/entities/Bookmark" },
+      "description": "Bookmarks saved inside a specific book."
+    },
+    "/users/{userId}/preferences/{prefId}": {
+      "schema": { "$ref": "#/entities/ReaderPreferences" },
+      "description": "Synced reader appearance and night mode preferences."
+    }
+  }
+}

@@ -1,0 +1,183 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidFormat(format) {
+      return format in ['EPUB', 'MOBI', 'AZW3', 'PDF', 'DOCX', 'DOC', 'TXT', 'HTML', 'ZIP', 'CBZ', 'SEVEN_Z', 'RAR'];
+    }
+
+    function isValidBook(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+             data.author is string && data.author.size() <= 150 &&
+             data.format is string && isValidFormat(data.format) &&
+             data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 255 &&
+             data.fileHash is string && data.fileHash.size() >= 1 && data.fileHash.size() <= 128 &&
+             data.fileSizeBytes is int && data.fileSizeBytes >= 0 && data.fileSizeBytes <= 2147483648 &&
+             data.totalUnits is int && data.totalUnits >= 1 && data.totalUnits <= 100000 &&
+             data.currentUnitIndex is int && data.currentUnitIndex >= 0 && data.currentUnitIndex < data.totalUnits &&
+             data.scrollOffset is int && data.scrollOffset >= 0 && data.scrollOffset <= 10000000 &&
+             data.progressPercent is number && data.progressPercent >= 0 && data.progressPercent <= 100 &&
+             data.favorite is bool &&
+             data.lastReadAt is timestamp && data.lastReadAt <= request.time &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time &&
+             (!('sourceType' in data) || (data.sourceType is string && data.sourceType in ['LOCAL', 'DRIVE_FILE', 'URL_LINK'])) &&
+             (!('driveFileId' in data) || (data.driveFileId is string && data.driveFileId.size() <= 128)) &&
+             (!('sourceUrl' in data) || (data.sourceUrl is string && data.sourceUrl.size() <= 1024)) &&
+             (!('googleDoc' in data) || data.googleDoc is bool);
+    }
+
+    function isValidBookmark(data, userId, bookId) {
+      return data.userId is string && data.userId == userId &&
+             data.bookId is string && data.bookId == bookId &&
+             data.unitIndex is int && data.unitIndex >= 0 && data.unitIndex <= 100000 &&
+             data.unitTitle is string && data.unitTitle.size() <= 200 &&
+             data.excerpt is string && data.excerpt.size() <= 500 &&
+             data.note is string && data.note.size() <= 500 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidReaderPreferences(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.themeMode is string && data.themeMode in ['WARM_PAPER', 'SEPIA', 'NIGHT', 'OLED'] &&
+             data.fontFamily is string && data.fontFamily in ['LITERATA', 'LORA', 'BE_VIETNAM_PRO', 'PLAYFAIR'] &&
+             data.fontSizeSp is int && data.fontSizeSp >= 14 && data.fontSizeSp <= 32 &&
+             data.lineHeightPercent is int && data.lineHeightPercent >= 120 && data.lineHeightPercent <= 220 &&
+             data.horizontalMarginDp is int && data.horizontalMarginDp >= 8 && data.horizontalMarginDp <= 40 &&
+             data.warmFilterPercent is int && data.warmFilterPercent >= 0 && data.warmFilterPercent <= 50 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /users/{userId}/books/{bookId} {
+      allow get: if isOwner(userId) && isValidId(bookId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(bookId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'title', 'author', 'format', 'fileName', 'fileHash',
+                         'fileSizeBytes', 'totalUnits', 'currentUnitIndex', 'scrollOffset',
+                         'progressPercent', 'favorite', 'lastReadAt', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'title', 'author', 'format', 'fileName', 'fileHash',
+                         'fileSizeBytes', 'totalUnits', 'currentUnitIndex', 'scrollOffset',
+                         'progressPercent', 'favorite', 'lastReadAt', 'createdAt', 'updatedAt',
+                         'sourceType', 'driveFileId', 'sourceUrl', 'googleDoc'
+                       ]) &&
+                       isValidBook(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(bookId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidBook(incoming(), userId) && (
+                         // Action: Update reading progress
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'currentUnitIndex', 'scrollOffset', 'progressPercent', 'lastReadAt', 'updatedAt'
+                         ]) ||
+                         // Action: Toggle favorite
+                         incoming().diff(existing()).affectedKeys().hasOnly(['favorite', 'updatedAt']) ||
+                         // Action: Edit title/author metadata
+                         incoming().diff(existing()).affectedKeys().hasOnly(['title', 'author', 'updatedAt']) ||
+                         // Action: Re-link or refresh file/source metadata
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'fileName', 'fileHash', 'fileSizeBytes', 'totalUnits',
+                           'sourceType', 'driveFileId', 'sourceUrl', 'googleDoc', 'updatedAt'
+                         ])
+                       );
+
+      allow delete: if isOwner(userId) && isValidId(bookId);
+
+      match /bookmarks/{bookmarkId} {
+        allow get: if isOwner(userId) && isValidId(bookId) && isValidId(bookmarkId);
+        allow list: if isOwner(userId) && isValidId(bookId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(bookId) &&
+                         isValidId(bookmarkId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'bookId', 'unitIndex', 'unitTitle',
+                           'excerpt', 'note', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'bookId', 'unitIndex', 'unitTitle',
+                           'excerpt', 'note', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidBookmark(incoming(), userId, bookId) &&
+                         exists(/databases/$(database)/documents/users/$(userId)/books/$(bookId));
+
+        allow update: if isOwner(userId) &&
+                         isValidId(bookId) &&
+                         isValidId(bookmarkId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().bookId == existing().bookId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidBookmark(incoming(), userId, bookId) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['note', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(bookId) && isValidId(bookmarkId);
+      }
+    }
+
+    match /users/{userId}/preferences/{prefId} {
+      allow get: if isOwner(userId) && isValidId(prefId) && prefId == 'reader';
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(prefId) &&
+                       prefId == 'reader' &&
+                       incoming().keys().hasAll([
+                         'userId', 'themeMode', 'fontFamily', 'fontSizeSp',
+                         'lineHeightPercent', 'horizontalMarginDp', 'warmFilterPercent',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'themeMode', 'fontFamily', 'fontSizeSp',
+                         'lineHeightPercent', 'horizontalMarginDp', 'warmFilterPercent',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidReaderPreferences(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(prefId) &&
+                       prefId == 'reader' &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidReaderPreferences(incoming(), userId) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'themeMode', 'fontFamily', 'fontSizeSp',
+                         'lineHeightPercent', 'horizontalMarginDp', 'warmFilterPercent', 'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(prefId) && prefId == 'reader';
+    }
+  }
+}

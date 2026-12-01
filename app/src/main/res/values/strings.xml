@@ -1,0 +1,24 @@
+<resources>
+    <string name="app_name">Mực Giấy</string>
+    <string name="app_tagline">Tủ truyện giấy ấm • Đọc mọi định dạng</string>
+    <string name="auth_welcome_title">Không gian đọc truyện êm mắt &amp; đồng bộ đám mây</string>
+    <string name="auth_welcome_subtitle">Đọc trực tiếp MOBI, AZW3, EPUB, PDF, Word và file nén ZIP, CBZ, 7Z, RAR từ Google Drive và bộ nhớ máy. Tự động lưu tiến độ đọc và dấu trang qua tài khoản Google.</string>
+    <string name="auth_sign_in_google">Đăng nhập bằng Google</string>
+    <string name="auth_formats_badge">MOBI • AZW3 • EPUB • ZIP • 7Z • RAR • PDF</string>
+    <string name="library_title">Mực Giấy</string>
+    <string name="library_add_book">Thêm truyện</string>
+    <string name="library_search_hint">Tìm tên truyện, tác giả…</string>
+    <string name="library_continue_reading">Đang đọc gần đây</string>
+    <string name="library_resume_button">Đọc tiếp</string>
+    <string name="library_empty_title">Tủ sách còn trống</string>
+    <string name="library_empty_subtitle">Nhấn “Thêm truyện” để duyệt Google Drive trong app, dán link chia sẻ hoặc mở từ bộ nhớ máy (MOBI, AZW3, EPUB, ZIP, CBZ, 7Z, RAR, PDF, Word).</string>
+    <string name="library_missing_local">Chưa có tệp trên máy • Nhấn để gắn lại từ Drive / Máy</string>
+    <string name="reader_night_mode_toggle">Chuyển chế độ đọc ban đêm</string>
+    <string name="reader_toc_and_bookmarks">Mục lục &amp; Dấu trang</string>
+    <string name="reader_add_bookmark">Lưu dấu trang</string>
+    <string name="reader_settings">Tùy chỉnh đọc</string>
+    <string name="action_cancel">Hủy</string>
+    <string name="action_save">Lưu</string>
+    <string name="action_delete">Xóa</string>
+    <string name="action_sign_out">Đăng xuất</string>
+</resources>

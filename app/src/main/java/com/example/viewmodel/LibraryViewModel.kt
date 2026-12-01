@@ -1,0 +1,757 @@
+package com.example.viewmodel
+
+import android.net.Uri
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.GUEST_USER_ID
+import com.example.data.LibraryRepository
+import com.example.drive.DriveBreadcrumb
+import com.example.drive.DriveBrowseScope
+import com.example.drive.DriveFileItem
+import com.example.drive.DriveTokenCache
+import com.example.drive.GoogleDriveClient
+import com.example.drive.GoogleDriveUnauthorizedException
+import com.example.model.BookFormat
+import com.example.model.BookSourceType
+import com.example.model.CloudBook
+import com.example.model.CloudReaderPreferences
+import com.example.model.LibraryBookUi
+import com.example.model.ReaderThemeMode
+import com.example.model.StorageStats
+import com.example.reader.engine.BookStorageManager
+import com.example.reader.engine.ParsedBookMetadata
+import com.google.firebase.firestore.FirebaseFirestoreException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+enum class LibraryFilter(val label: String) {
+  ALL("Tất cả"),
+  FAVORITES("Yêu thích"),
+  EPUB("EPUB"),
+  MOBI("MOBI / AZW3"),
+  PDF("PDF"),
+  WORD("Word"),
+  ARCHIVE("File nén"),
+  TEXT("TXT / HTML"),
+}
+
+data class DownloadProgressState(
+  val title: String,
+  val bytesRead: Long,
+  val totalBytes: Long,
+) {
+  val fraction: Float?
+    get() = if (totalBytes > 0L) (bytesRead.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f) else null
+}
+
+sealed interface LibraryUiState {
+  data object Loading : LibraryUiState
+  data class Success(val books: List<LibraryBookUi>) : LibraryUiState
+  data class Error(val message: String) : LibraryUiState
+}
+
+class LibraryViewModel(
+  private val repository: LibraryRepository,
+  private val storageManager: BookStorageManager,
+  private val currentUserId: String,
+  private val driveClient: GoogleDriveClient = GoogleDriveClient(),
+) : ViewModel() {
+
+  val isGuestMode: Boolean
+    get() = currentUserId == GUEST_USER_ID
+
+  private val _localIndexRefresh = MutableStateFlow(storageManager.getLocalEntries())
+  private val _onlineCacheIndexRefresh = MutableStateFlow(storageManager.getOnlineCacheEntries())
+  private val _storageStats = MutableStateFlow(storageManager.getStorageStats())
+  val storageStats: StateFlow<StorageStats> = _storageStats.asStateFlow()
+
+  private val _searchQuery = MutableStateFlow("")
+  val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
+
+  private val _selectedFilter = MutableStateFlow(LibraryFilter.ALL)
+  val selectedFilter: StateFlow<LibraryFilter> = _selectedFilter.asStateFlow()
+
+  private val _isImporting = MutableStateFlow(false)
+  val isImporting: StateFlow<Boolean> = _isImporting.asStateFlow()
+
+  private val _downloadProgress = MutableStateFlow<DownloadProgressState?>(null)
+  val downloadProgress: StateFlow<DownloadProgressState?> = _downloadProgress.asStateFlow()
+
+  private val _snackbarMessage = MutableStateFlow<String?>(null)
+  val snackbarMessage: StateFlow<String?> = _snackbarMessage.asStateFlow()
+
+  // In-app Google Drive browser state
+  private val _driveAccessToken = MutableStateFlow(DriveTokenCache.accessToken)
+  val driveAccessToken: StateFlow<String?> = _driveAccessToken.asStateFlow()
+
+  private val _driveBrowseScope = MutableStateFlow(DriveBrowseScope.MY_DRIVE)
+  val driveBrowseScope: StateFlow<DriveBrowseScope> = _driveBrowseScope.asStateFlow()
+
+  private val _driveBreadcrumbs =
+    MutableStateFlow(listOf(DriveBreadcrumb(folderId = "root", title = DriveBrowseScope.MY_DRIVE.label)))
+  val driveBreadcrumbs: StateFlow<List<DriveBreadcrumb>> = _driveBreadcrumbs.asStateFlow()
+
+  private val _driveFiles = MutableStateFlow<List<DriveFileItem>>(emptyList())
+  val driveFiles: StateFlow<List<DriveFileItem>> = _driveFiles.asStateFlow()
+
+  private val _driveSearchQuery = MutableStateFlow("")
+  val driveSearchQuery: StateFlow<String> = _driveSearchQuery.asStateFlow()
+
+  private val _isLoadingDrive = MutableStateFlow(false)
+  val isLoadingDrive: StateFlow<Boolean> = _isLoadingDrive.asStateFlow()
+
+  private val _driveError = MutableStateFlow<String?>(null)
+  val driveError: StateFlow<String?> = _driveError.asStateFlow()
+
+  val readerPreferences: StateFlow<CloudReaderPreferences> =
+    repository
+      .observeReaderPreferences(currentUserId)
+      .catch { error ->
+        val firestoreError =
+          generateSequence(error) { it.cause }
+            .filterIsInstance<FirebaseFirestoreException>()
+            .firstOrNull()
+        if (firestoreError == null && error is CancellationException) throw error
+        emit(CloudReaderPreferences(userId = currentUserId))
+      }
+      .stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = CloudReaderPreferences(userId = currentUserId),
+      )
+
+  private val cloudBooksState: StateFlow<Result<List<CloudBook>>?> =
+    repository
+      .observeBooks(currentUserId)
+      .map<List<CloudBook>, Result<List<CloudBook>>?> { Result.success(it) }
+      .catch { error ->
+        val firestoreError =
+          generateSequence(error) { it.cause }
+            .filterIsInstance<FirebaseFirestoreException>()
+            .firstOrNull()
+        if (firestoreError == null && error is CancellationException) throw error
+        emit(Result.failure(firestoreError ?: error))
+      }
+      .stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = null,
+      )
+
+  val libraryState: StateFlow<LibraryUiState> =
+    combine(
+      cloudBooksState,
+      _localIndexRefresh,
+      _onlineCacheIndexRefresh,
+      _searchQuery,
+      _selectedFilter,
+    ) { cloudResult, offlineMap, onlineCacheMap, query, filter ->
+      if (cloudResult == null) {
+        return@combine LibraryUiState.Loading
+      }
+      cloudResult.fold(
+        onSuccess = { cloudBooks ->
+          val merged =
+            cloudBooks
+              .map { book ->
+                val offlineEntry = offlineMap[book.fileHash]
+                val cacheEntry = onlineCacheMap[book.fileHash]
+                LibraryBookUi(
+                  cloud = book,
+                  localPath = offlineEntry?.localFilePath,
+                  cachedPath = cacheEntry?.localFilePath,
+                  coverPath = offlineEntry?.coverImagePath ?: cacheEntry?.coverImagePath,
+                )
+              }
+              .filter { item -> matchesFilter(item.cloud, filter) }
+              .filter { item ->
+                if (query.isBlank()) true
+                else {
+                  val q = query.trim().lowercase()
+                  item.cloud.title.lowercase().contains(q) ||
+                    item.cloud.author.lowercase().contains(q) ||
+                    item.cloud.fileName.lowercase().contains(q)
+                }
+              }
+          LibraryUiState.Success(merged)
+        },
+        onFailure = { err ->
+          LibraryUiState.Error(err.localizedMessage ?: "Không thể tải tủ sách từ đám mây.")
+        },
+      )
+    }.stateIn(
+      scope = viewModelScope,
+      started = SharingStarted.WhileSubscribed(5000L),
+      initialValue = LibraryUiState.Loading,
+    )
+
+  fun refreshStorageAndIndices() {
+    _localIndexRefresh.value = storageManager.getLocalEntries()
+    _onlineCacheIndexRefresh.value = storageManager.getOnlineCacheEntries()
+    _storageStats.value = storageManager.getStorageStats()
+  }
+
+  fun setSearchQuery(query: String) {
+    _searchQuery.value = query
+  }
+
+  fun setFilter(filter: LibraryFilter) {
+    _selectedFilter.value = filter
+  }
+
+  fun clearSnackbar() {
+    _snackbarMessage.value = null
+  }
+
+  fun showMessage(message: String) {
+    _snackbarMessage.value = message
+  }
+
+  fun importUris(uris: List<Uri>, onOpenBook: ((String) -> Unit)? = null) {
+    if (uris.isEmpty()) return
+    viewModelScope.launch {
+      _isImporting.value = true
+      var importedCount = 0
+      var lastImportedBookId: String? = null
+      try {
+        for (uri in uris) {
+          val meta = storageManager.importUri(uri)
+          val res = repository.upsertBookOnImport(currentUserId, meta)
+          res.onSuccess { bookId ->
+            importedCount++
+            lastImportedBookId = bookId
+          }.onFailure { err ->
+            _snackbarMessage.value =
+              "Đã lưu tệp trên máy nhưng lỗi đồng bộ: ${err.localizedMessage ?: "Lỗi mạng"}"
+          }
+        }
+        refreshStorageAndIndices()
+        if (importedCount > 0) {
+          _snackbarMessage.value =
+            when {
+              importedCount == 1 && isGuestMode -> "Đã thêm truyện vào tủ sách trên máy."
+              importedCount == 1 -> "Đã thêm truyện vào tủ sách và đồng bộ đám mây."
+              else -> "Đã thêm $importedCount truyện vào tủ sách."
+            }
+          if (uris.size == 1 && lastImportedBookId != null) {
+            onOpenBook?.invoke(lastImportedBookId!!)
+          }
+        }
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        _snackbarMessage.value = e.localizedMessage ?: "Không thể đọc tệp đã chọn."
+      } finally {
+        _isImporting.value = false
+      }
+    }
+  }
+
+  fun relinkBookFromUri(bookId: String, uri: Uri, onReadyToOpen: (String) -> Unit) {
+    viewModelScope.launch {
+      _isImporting.value = true
+      try {
+        val meta = storageManager.importUri(uri)
+        finalizeImportedMetadata(meta = meta, relinkBookId = bookId, onBookReady = onReadyToOpen)
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        _snackbarMessage.value = e.localizedMessage ?: "Không thể gắn lại tệp."
+      } finally {
+        _isImporting.value = false
+      }
+    }
+  }
+
+  // --- Google Drive In-App Browser & Online-First Reading ---
+
+  fun onDriveTokenAcquired(token: String) {
+    DriveTokenCache.accessToken = token
+    _driveAccessToken.value = token
+    _driveError.value = null
+    refreshDriveFolder()
+  }
+
+  fun clearDriveAuthError() {
+    _driveError.value = null
+  }
+
+  fun setDriveError(message: String) {
+    _driveError.value = message
+  }
+
+  fun setDriveSearchQuery(query: String) {
+    _driveSearchQuery.value = query
+  }
+
+  fun setDriveBrowseScope(scope: DriveBrowseScope) {
+    _driveBrowseScope.value = scope
+    _driveSearchQuery.value = ""
+    _driveBreadcrumbs.value = listOf(DriveBreadcrumb(folderId = "root", title = scope.label))
+    refreshDriveFolder()
+  }
+
+  fun refreshDriveFolder() {
+    val token = _driveAccessToken.value ?: DriveTokenCache.accessToken ?: return
+    val folderId = _driveBreadcrumbs.value.lastOrNull()?.folderId ?: "root"
+    val query = _driveSearchQuery.value
+    val scope = _driveBrowseScope.value
+    viewModelScope.launch {
+      _isLoadingDrive.value = true
+      _driveError.value = null
+      try {
+        _driveFiles.value =
+          driveClient.listFiles(
+            accessToken = token,
+            folderId = folderId,
+            searchQuery = query,
+            browseScope = scope,
+          )
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: GoogleDriveUnauthorizedException) {
+        DriveTokenCache.clear()
+        _driveAccessToken.value = null
+        _driveFiles.value = emptyList()
+        _driveError.value = e.localizedMessage
+      } catch (e: Exception) {
+        _driveError.value = e.localizedMessage ?: "Không thể tải thư mục Google Drive."
+      } finally {
+        _isLoadingDrive.value = false
+      }
+    }
+  }
+
+  fun openDriveFolder(folder: DriveFileItem) {
+    if (!folder.isFolder) return
+    _driveSearchQuery.value = ""
+    _driveBreadcrumbs.value = _driveBreadcrumbs.value + DriveBreadcrumb(folder.id, folder.name)
+    refreshDriveFolder()
+  }
+
+  fun navigateDriveBreadcrumb(index: Int) {
+    val current = _driveBreadcrumbs.value
+    if (index !in current.indices) return
+    _driveSearchQuery.value = ""
+    _driveBreadcrumbs.value = current.subList(0, index + 1)
+    refreshDriveFolder()
+  }
+
+  /**
+   * Default action when tapping a file in Google Drive Browser:
+   * Instant zero-download registration into bookshelf so the user can read directly online,
+   * and optionally download offline later whenever needed.
+   */
+  fun addDriveBookOnlineAndOpen(
+    item: DriveFileItem,
+    relinkBookId: String? = null,
+    onBookReady: (String) -> Unit,
+  ) {
+    if (relinkBookId != null) {
+      downloadAndImportDriveFile(item = item, relinkBookId = relinkBookId, onBookReady = onBookReady)
+      return
+    }
+    viewModelScope.launch {
+      _isImporting.value = true
+      _driveError.value = null
+      try {
+        val fileHash = "drive_${item.effectiveId}"
+        val fileName =
+          if (item.isGoogleDoc && !item.name.endsWith(".docx", ignoreCase = true)) "${item.name}.docx"
+          else item.name
+        val cleanTitle =
+          fileName
+            .substringBeforeLast('.')
+            .replace('_', ' ')
+            .replace('-', ' ')
+            .trim()
+            .ifBlank { item.name }
+            .take(180)
+        val format = item.format ?: BookFormat.EPUB
+
+        repository
+          .upsertOnlineBook(
+            userId = currentUserId,
+            title = cleanTitle,
+            format = format,
+            fileName = fileName,
+            fileHash = fileHash,
+            fileSizeBytes = item.sizeBytes,
+            sourceType = BookSourceType.DRIVE_FILE,
+            driveFileId = item.effectiveId,
+            sourceUrl = "",
+            googleDoc = item.isGoogleDoc,
+          )
+          .onSuccess { bookId ->
+            _snackbarMessage.value = "Đã thêm “$cleanTitle” (Đọc Online trên Drive)."
+            onBookReady(bookId)
+          }
+          .onFailure { err ->
+            val msg = err.localizedMessage ?: "Không thể thêm truyện từ Google Drive."
+            _driveError.value = msg
+            _snackbarMessage.value = msg
+          }
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        val msg = e.localizedMessage ?: "Không thể thêm tệp Google Drive."
+        _driveError.value = msg
+        _snackbarMessage.value = msg
+      } finally {
+        _isImporting.value = false
+      }
+    }
+  }
+
+  /**
+   * Explicit Offline download from Google Drive Browser (secondary button or relink).
+   */
+  fun downloadAndImportDriveFile(
+    item: DriveFileItem,
+    relinkBookId: String? = null,
+    onBookReady: (String) -> Unit,
+  ) {
+    val token = _driveAccessToken.value ?: DriveTokenCache.accessToken
+    if (token.isNullOrBlank()) {
+      _driveError.value = "Vui lòng cấp quyền Google Drive trước khi tải tệp."
+      return
+    }
+    viewModelScope.launch {
+      _isImporting.value = true
+      _driveError.value = null
+      _downloadProgress.value = DownloadProgressState(item.name, 0L, item.sizeBytes)
+      try {
+        val payload =
+          driveClient.downloadDriveItem(
+            accessToken = token,
+            item = item,
+            stagingFileFactory = storageManager::createStagingFile,
+            onProgress = { read, total ->
+              _downloadProgress.value = DownloadProgressState(item.name, read, total)
+            },
+          )
+        try {
+          val meta =
+            storageManager.importLocalFile(
+              stagedFile = payload.stagedFile,
+              displayName = payload.displayName,
+              preferredFileHash = "drive_${item.effectiveId}",
+              saveOffline = true,
+              sourceType = BookSourceType.DRIVE_FILE,
+              driveFileId = item.effectiveId,
+              sourceUrl = "",
+              googleDoc = item.isGoogleDoc,
+            )
+          finalizeImportedMetadata(meta = meta, relinkBookId = relinkBookId, onBookReady = onBookReady)
+        } finally {
+          payload.stagedFile.delete()
+        }
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: GoogleDriveUnauthorizedException) {
+        DriveTokenCache.clear()
+        _driveAccessToken.value = null
+        _driveError.value = e.localizedMessage
+      } catch (e: Exception) {
+        val msg = e.localizedMessage ?: "Không thể tải tệp từ Google Drive."
+        _driveError.value = msg
+        _snackbarMessage.value = msg
+      } finally {
+        _downloadProgress.value = null
+        _isImporting.value = false
+      }
+    }
+  }
+
+  /**
+   * Adds a shared Drive link / direct URL either online-only (default, instant) or saving offline immediately.
+   */
+  fun importFromDriveLink(
+    rawUrl: String,
+    saveOfflineImmediately: Boolean = false,
+    relinkBookId: String? = null,
+    onBookReady: (String) -> Unit,
+  ) {
+    viewModelScope.launch {
+      _isImporting.value = true
+      try {
+        val token = _driveAccessToken.value ?: DriveTokenCache.accessToken
+        if (!saveOfflineImmediately && relinkBookId == null) {
+          val desc = driveClient.inspectOnlineLink(rawUrl = rawUrl, accessToken = token)
+          val fileHash =
+            if (desc.driveFileId.isNotBlank()) "drive_${desc.driveFileId}"
+            else "url_${BookStorageManager.hashString(desc.sourceUrl).take(24)}"
+          val sourceType =
+            if (desc.driveFileId.isNotBlank()) BookSourceType.DRIVE_FILE else BookSourceType.URL_LINK
+
+          repository
+            .upsertOnlineBook(
+              userId = currentUserId,
+              title = desc.title,
+              format = desc.format,
+              fileName = desc.fileName,
+              fileHash = fileHash,
+              fileSizeBytes = desc.sizeBytes,
+              sourceType = sourceType,
+              driveFileId = desc.driveFileId,
+              sourceUrl = desc.sourceUrl,
+              googleDoc = desc.googleDoc,
+            )
+            .onSuccess { bookId ->
+              _snackbarMessage.value = "Đã thêm “${desc.title}” (Đọc Online từ liên kết)."
+              onBookReady(bookId)
+            }
+            .onFailure { err ->
+              _snackbarMessage.value = err.localizedMessage ?: "Không thể lưu liên kết truyện."
+            }
+        } else {
+          _downloadProgress.value = DownloadProgressState("Đang tải từ liên kết…", 0L, 0L)
+          val payload =
+            driveClient.downloadFromShareLinkOrUrl(
+              rawUrl = rawUrl,
+              accessToken = token,
+              stagingFileFactory = storageManager::createStagingFile,
+              onProgress = { read, total ->
+                _downloadProgress.value = DownloadProgressState("Đang tải từ liên kết…", read, total)
+              },
+            )
+          try {
+            val meta =
+              storageManager.importLocalFile(
+                stagedFile = payload.stagedFile,
+                displayName = payload.displayName,
+                saveOffline = true,
+                sourceType = BookSourceType.URL_LINK,
+                sourceUrl = rawUrl.trim(),
+              )
+            finalizeImportedMetadata(meta = meta, relinkBookId = relinkBookId, onBookReady = onBookReady)
+          } finally {
+            payload.stagedFile.delete()
+          }
+        }
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        _snackbarMessage.value = e.localizedMessage ?: "Không thể tải truyện từ liên kết."
+      } finally {
+        _downloadProgress.value = null
+        _isImporting.value = false
+      }
+    }
+  }
+
+  /**
+   * Downloads or promotes an Online Drive/URL book into permanent Offline storage on demand.
+   */
+  fun downloadBookForOffline(book: CloudBook, onNeedDriveAuth: () -> Unit = {}) {
+    viewModelScope.launch {
+      // 1. Instant promotion from recent online cache if present (zero network!)
+      val promoted = storageManager.promoteOnlineCacheToOffline(book.fileHash)
+      if (promoted != null) {
+        refreshStorageAndIndices()
+        _snackbarMessage.value = "Đã chuyển “${book.title}” sang Offline tức thì."
+        return@launch
+      }
+
+      if (!book.canFetchOnline) {
+        _snackbarMessage.value = "Truyện này chưa có liên kết Drive/URL. Hãy gắn lại tệp từ máy."
+        return@launch
+      }
+
+      _isImporting.value = true
+      _downloadProgress.value = DownloadProgressState(book.title, 0L, book.fileSizeBytes)
+      try {
+        val token = _driveAccessToken.value ?: DriveTokenCache.accessToken
+        val payload =
+          when {
+            book.driveFileId.isNotBlank() && !token.isNullOrBlank() ->
+              driveClient.downloadDriveFileById(
+                accessToken = token,
+                fileId = book.driveFileId,
+                displayName = book.fileName,
+                isGoogleDoc = book.googleDoc,
+                sizeHint = book.fileSizeBytes,
+                stagingFileFactory = storageManager::createStagingFile,
+                onProgress = { read, total ->
+                  _downloadProgress.value = DownloadProgressState(book.title, read, total)
+                },
+              )
+            book.sourceUrl.isNotBlank() ->
+              driveClient.downloadFromShareLinkOrUrl(
+                rawUrl = book.sourceUrl,
+                accessToken = token,
+                stagingFileFactory = storageManager::createStagingFile,
+                onProgress = { read, total ->
+                  _downloadProgress.value = DownloadProgressState(book.title, read, total)
+                },
+              )
+            else -> {
+              onNeedDriveAuth()
+              return@launch
+            }
+          }
+
+        try {
+          val meta =
+            storageManager.importLocalFile(
+              stagedFile = payload.stagedFile,
+              displayName = payload.displayName,
+              preferredFileHash = book.fileHash,
+              saveOffline = true,
+              sourceType = book.parsedSourceType,
+              driveFileId = book.driveFileId,
+              sourceUrl = book.sourceUrl,
+              googleDoc = book.googleDoc,
+            )
+          repository.relinkBookMetadata(currentUserId, book.id, meta)
+          refreshStorageAndIndices()
+          _snackbarMessage.value = "Đã tải “${book.title}” về máy để đọc Offline."
+        } finally {
+          payload.stagedFile.delete()
+        }
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: GoogleDriveUnauthorizedException) {
+        DriveTokenCache.clear()
+        _driveAccessToken.value = null
+        _snackbarMessage.value = e.localizedMessage
+        onNeedDriveAuth()
+      } catch (e: Exception) {
+        _snackbarMessage.value = e.localizedMessage ?: "Không thể tải bản Offline."
+      } finally {
+        _downloadProgress.value = null
+        _isImporting.value = false
+      }
+    }
+  }
+
+  fun removeOfflineCopy(book: CloudBook) {
+    viewModelScope.launch {
+      storageManager.removeOfflineCopy(book.fileHash)
+      refreshStorageAndIndices()
+      _snackbarMessage.value =
+        if (book.canFetchOnline) {
+          "Đã xóa bản Offline của “${book.title}”. Bạn vẫn có thể đọc Online bất kỳ lúc nào."
+        } else {
+          "Đã xóa tệp khỏi bộ nhớ máy (vẫn giữ thông tin trong tủ sách)."
+        }
+    }
+  }
+
+  fun clearOnlineCache() {
+    viewModelScope.launch {
+      storageManager.clearOnlineCache()
+      refreshStorageAndIndices()
+      _snackbarMessage.value = "Đã dọn sạch bộ nhớ đệm đọc Online."
+    }
+  }
+
+  fun clearAllOfflineFiles() {
+    viewModelScope.launch {
+      storageManager.clearAllOfflineFiles()
+      refreshStorageAndIndices()
+      _snackbarMessage.value = "Đã xóa toàn bộ bản tải Offline (vẫn giữ tủ sách & dấu trang)."
+    }
+  }
+
+  private suspend fun finalizeImportedMetadata(
+    meta: ParsedBookMetadata,
+    relinkBookId: String?,
+    onBookReady: (String) -> Unit,
+  ) {
+    refreshStorageAndIndices()
+    if (relinkBookId != null) {
+      repository
+        .relinkBookMetadata(currentUserId, relinkBookId, meta)
+        .onSuccess {
+          _snackbarMessage.value = "Đã tải tệp “${meta.title}” về máy."
+          onBookReady(relinkBookId)
+        }
+        .onFailure { err ->
+          _snackbarMessage.value = err.localizedMessage ?: "Không thể cập nhật tệp."
+        }
+    } else {
+      repository
+        .upsertBookOnImport(currentUserId, meta)
+        .onSuccess { bookId ->
+          _snackbarMessage.value =
+            if (isGuestMode) "Đã lưu “${meta.title}” trên máy."
+            else "Đã lưu Offline và đồng bộ “${meta.title}”."
+          onBookReady(bookId)
+        }
+        .onFailure { err ->
+          _snackbarMessage.value =
+            "Đã lưu tệp trên máy nhưng lỗi đồng bộ: ${err.localizedMessage ?: "Lỗi mạng"}"
+        }
+    }
+  }
+
+  fun toggleFavorite(book: CloudBook) {
+    viewModelScope.launch {
+      repository.toggleFavorite(currentUserId, book.id, !book.favorite).onFailure { err ->
+        _snackbarMessage.value = err.localizedMessage ?: "Không thể cập nhật yêu thích."
+      }
+    }
+  }
+
+  fun renameBook(bookId: String, newTitle: String, newAuthor: String) {
+    viewModelScope.launch {
+      repository.renameBook(currentUserId, bookId, newTitle, newAuthor)
+        .onSuccess { _snackbarMessage.value = "Đã cập nhật thông tin truyện." }
+        .onFailure { err ->
+          _snackbarMessage.value = err.localizedMessage ?: "Không thể đổi tên truyện."
+        }
+    }
+  }
+
+  fun deleteBook(book: CloudBook) {
+    viewModelScope.launch {
+      repository.deleteBook(currentUserId, book.id)
+        .onSuccess {
+          storageManager.removeLocalEntry(book.fileHash)
+          refreshStorageAndIndices()
+          _snackbarMessage.value = "Đã xóa “${book.title}”."
+        }
+        .onFailure { err ->
+          _snackbarMessage.value = err.localizedMessage ?: "Không thể xóa truyện."
+        }
+    }
+  }
+
+  fun toggleGlobalNightMode() {
+    val prefs = readerPreferences.value
+    val nextMode =
+      if (prefs.parsedThemeMode.isNight) ReaderThemeMode.WARM_PAPER else ReaderThemeMode.NIGHT
+    viewModelScope.launch {
+      repository.saveReaderPreferences(
+        userId = currentUserId,
+        themeMode = nextMode,
+        fontFamily = prefs.parsedFontFamily,
+        fontSizeSp = prefs.fontSizeSp.toInt(),
+        lineHeightPercent = prefs.lineHeightPercent.toInt(),
+        horizontalMarginDp = prefs.horizontalMarginDp.toInt(),
+        warmFilterPercent = prefs.warmFilterPercent.toInt(),
+      )
+    }
+  }
+
+  private fun matchesFilter(book: CloudBook, filter: LibraryFilter): Boolean =
+    when (filter) {
+      LibraryFilter.ALL -> true
+      LibraryFilter.FAVORITES -> book.favorite
+      LibraryFilter.EPUB -> book.bookFormat == BookFormat.EPUB
+      LibraryFilter.MOBI -> book.bookFormat == BookFormat.MOBI || book.bookFormat == BookFormat.AZW3
+      LibraryFilter.PDF -> book.bookFormat == BookFormat.PDF
+      LibraryFilter.WORD -> book.bookFormat == BookFormat.DOCX || book.bookFormat == BookFormat.DOC
+      LibraryFilter.ARCHIVE -> book.bookFormat.isArchive
+      LibraryFilter.TEXT -> book.bookFormat == BookFormat.TXT || book.bookFormat == BookFormat.HTML
+    }
+}

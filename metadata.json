@@ -1,0 +1,6 @@
+{
+  "name": "Mực Giấy",
+  "description": "Ứng dụng đọc truyện đa định dạng (ZIP, EPUB, PDF, DOCX, TXT) từ máy và Google Drive với chế độ đọc ban đêm và đồng bộ đám mây.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
