@@ -68,4 +68,24 @@ class AppUpdateManagerTest {
 
     manager.clearCachedUpdates()
   }
+
+  @Test
+  fun createShareApkIntent_wrapsSendIntentWithApkMimeAndReadPermission() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val manager = AppUpdateManager(context)
+    val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
+    val dummyApk = File(updatesDir, "MucGiay-share-test.apk").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+
+    val chooser = manager.createShareApkIntent(dummyApk)
+    assertEquals(android.content.Intent.ACTION_CHOOSER, chooser.action)
+    val inner =
+      @Suppress("DEPRECATION")
+      chooser.getParcelableExtra<android.content.Intent>(android.content.Intent.EXTRA_INTENT)
+    assertNotNull(inner)
+    assertEquals(android.content.Intent.ACTION_SEND, inner?.action)
+    assertEquals("application/vnd.android.package-archive", inner?.type)
+    assertTrue((inner?.flags ?: 0) and android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
+
+    manager.clearCachedUpdates()
+  }
 }

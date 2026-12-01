@@ -153,6 +153,7 @@ fun LibraryScreen(
   val configuredUpdateRepo by viewModel.configuredUpdateRepo.collectAsStateWithLifecycle()
   val appUpdateState by viewModel.appUpdateState.collectAsStateWithLifecycle()
   val pendingInstallApk by viewModel.pendingInstallApk.collectAsStateWithLifecycle()
+  val pendingShareApk by viewModel.pendingShareApk.collectAsStateWithLifecycle()
   val updateBannerDismissed by viewModel.updateBannerDismissed.collectAsStateWithLifecycle()
 
   val driveAccessToken by viewModel.driveAccessToken.collectAsStateWithLifecycle()
@@ -264,6 +265,16 @@ fun LibraryScreen(
       context.startActivity(updateManager.createInstallApkIntent(apk))
     }.onFailure {
       viewModel.showMessage("Không thể mở trình cài đặt gói Android cho tệp APK.")
+    }
+  }
+
+  LaunchedEffect(pendingShareApk) {
+    val apk = pendingShareApk ?: return@LaunchedEffect
+    viewModel.consumePendingShareApk()
+    runCatching {
+      context.startActivity(updateManager.createShareApkIntent(apk))
+    }.onFailure {
+      viewModel.showMessage("Không thể mở hộp thoại chia sẻ tệp APK.")
     }
   }
 
@@ -441,6 +452,7 @@ fun LibraryScreen(
         val url = updateManager.getReleasesPageUrl(configuredUpdateRepo)
         if (url != null) shareReleasesUrl(url)
       },
+      onShareInstalledApk = { viewModel.shareInstalledApk() },
       onSignInWithGoogle = {
         isSigningIn = true
         onGoogleSignInClicked(
@@ -479,6 +491,7 @@ fun LibraryScreen(
       onTriggerInstallNow = viewModel::triggerInstallNow,
       onOpenReleasesPage = ::openExternalUrl,
       onShareReleasesLink = ::shareReleasesUrl,
+      onShareInstalledApk = { viewModel.shareInstalledApk() },
       onDismiss = { showUpdateSheet = false },
     )
   }

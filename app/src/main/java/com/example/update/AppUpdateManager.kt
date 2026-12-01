@@ -1,5 +1,6 @@
 package com.example.update
 
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -334,6 +335,77 @@ class AppUpdateManager(
       setDataAndType(contentUri, APK_MIME_TYPE)
       addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
       addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+  }
+
+  /**
+   * Copies the currently installed APK to cacheDir/updates/ only if missing or size differs,
+   * allowing direct sharing of the live .apk installer to another Android phone.
+   */
+  suspend fun prepareSelfApkForShare(): File =
+    withContext(Dispatchers.IO) {
+      val appInfo = appContext.applicationInfo
+      val sourcePath = appInfo.publicSourceDir?.takeIf { it.isNotBlank() } ?: appInfo.sourceDir
+      val sourceFile = File(sourcePath)
+      require(sourceFile.exists() && sourceFile.length() > 0L) {
+        "Không tìm thấy tệp APK đang cài trên thiết bị."
+      }
+
+      updatesDir.mkdirs()
+      val targetName = "MucGiay-v${currentVersionName}-${currentVersionCode}-share.apk"
+      val targetFile = File(updatesDir, targetName)
+      if (targetFile.exists() && targetFile.length() == sourceFile.length()) {
+        return@withContext targetFile
+      }
+
+      updatesDir.listFiles()?.forEach { file ->
+        if (file.name.endsWith("-share.apk") && file.name != targetName) {
+          file.delete()
+        }
+      }
+
+      val tempFile = File(updatesDir, "$targetName.part")
+      if (tempFile.exists()) tempFile.delete()
+      FileInputStream(sourceFile).use { input ->
+        FileOutputStream(tempFile).use { output ->
+          val buffer = ByteArray(IO_BUFFER_SIZE)
+          while (true) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            output.write(buffer, 0, read)
+          }
+          output.flush()
+        }
+      }
+      if (targetFile.exists()) targetFile.delete()
+      if (!tempFile.renameTo(targetFile)) {
+        tempFile.copyTo(targetFile, overwrite = true)
+        tempFile.delete()
+      }
+      targetFile
+    }
+
+  fun createShareApkIntent(apkFile: File): Intent {
+    val contentUri =
+      FileProvider.getUriForFile(
+        appContext,
+        "${appContext.packageName}.fileprovider",
+        apkFile,
+      )
+    val sendIntent =
+      Intent(Intent.ACTION_SEND).apply {
+        type = APK_MIME_TYPE
+        putExtra(Intent.EXTRA_STREAM, contentUri)
+        putExtra(Intent.EXTRA_SUBJECT, "Mực Giấy v$currentVersionName.apk")
+        putExtra(
+          Intent.EXTRA_TEXT,
+          "Tệp cài đặt ứng dụng đọc truyện Mực Giấy v$currentVersionName cho Android.",
+        )
+        clipData = ClipData.newRawUri("MucGiay.apk", contentUri)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+      }
+    return Intent.createChooser(sendIntent, "Gửi tệp APK Mực Giấy").apply {
+      addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
   }
 

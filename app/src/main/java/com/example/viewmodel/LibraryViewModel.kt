@@ -114,6 +114,9 @@ class LibraryViewModel(
   private val _pendingInstallApk = MutableStateFlow<File?>(null)
   val pendingInstallApk: StateFlow<File?> = _pendingInstallApk.asStateFlow()
 
+  private val _pendingShareApk = MutableStateFlow<File?>(null)
+  val pendingShareApk: StateFlow<File?> = _pendingShareApk.asStateFlow()
+
   private val _updateBannerDismissed = MutableStateFlow(false)
   val updateBannerDismissed: StateFlow<Boolean> = _updateBannerDismissed.asStateFlow()
 
@@ -806,6 +809,25 @@ class LibraryViewModel(
 
   fun consumePendingInstallApk() {
     _pendingInstallApk.value = null
+  }
+
+  fun shareInstalledApk() {
+    val manager = updateManager ?: return
+    viewModelScope.launch {
+      try {
+        val file = manager.prepareSelfApkForShare()
+        refreshStorageAndIndices()
+        _pendingShareApk.value = file
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        _snackbarMessage.value = e.localizedMessage ?: "Không thể chuẩn bị tệp APK để chia sẻ."
+      }
+    }
+  }
+
+  fun consumePendingShareApk() {
+    _pendingShareApk.value = null
   }
 
   fun dismissUpdateBanner() {

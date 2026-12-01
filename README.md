@@ -4,9 +4,14 @@
 
 ---
 
-## 1. Đẩy mã nguồn lên GitHub (chỉ gửi tệp mới / thay đổi)
+## 1. Đẩy lên GitHub là có APK tải ngay (không cần cấu hình phức tạp)
 
-Tệp `.gitignore` đã loại trừ sẵn toàn bộ thư mục build, cache, APK và khóa bí mật, nên khi đẩy Git sẽ **chỉ ghi nhận các tệp mã nguồn mới hoặc có thay đổi**:
+Tệp `.gitignore` đã loại trừ sẵn thư mục build, cache, APK và khóa bí mật, nên mỗi lần đẩy Git sẽ **chỉ gửi các tệp mã nguồn mới hoặc có thay đổi**.
+
+Ngay khi bạn đẩy lên nhánh `main` (hoặc `master`), GitHub Actions sẽ **tự động**:
+1. Build tệp `MucGiay-v1.0.x.apk` (dùng khóa mặc định nhất quán nếu bạn chưa cài Secrets riêng, hoặc bản Release tối ưu R8 nếu đã cài Secrets).
+2. Tự gắn sẵn tên repo `owner/repo` của bạn vào trong app để tính năng tự kiểm tra cập nhật hoạt động ngay.
+3. Tạo một bản **GitHub Release** công khai kèm tệp `.apk` và `version.json` để người dùng Android bấm tải về cài ngay.
 
 ```bash
 git init
@@ -17,61 +22,32 @@ git remote add origin https://github.com/<ten-cua-ban>/<ten-repo>.git
 git push -u origin main
 ```
 
-Những lần sau khi sửa code, chỉ cần:
-
-```bash
-git add .
-git commit -m "Mô tả thay đổi"
-git push
-```
+Sau khi push xong, vào tab **Releases** trên GitHub repo của bạn để tải hoặc gửi link `MucGiay-v1.0.1.apk` cho người dùng Android cài đặt.
 
 ---
 
-## 2. Cấu hình khóa ký cố định 1 lần (bắt buộc để cập nhật đè không cần xóa app)
+## 2. Gửi trực tiếp tệp APK từ ngay bên trong ứng dụng
 
-Android chỉ cho phép cài đè bản mới lên bản cũ **giữ nguyên toàn bộ truyện, cài đặt và đăng nhập** khi tất cả bản APK dùng **cùng một khóa ký** (`alias: upload`) và `versionCode` tăng dần.
-
-### Bước 1: Tạo tệp khóa ký `upload-key.jks` (chỉ làm 1 lần và giữ bản sao an toàn)
-
-```bash
-keytool -genkeypair -v -keystore upload-key.jks -alias upload \
-  -keyalg RSA -keysize 2048 -validity 10000
-```
-
-Chuyển sang chuỗi Base64 để đưa vào GitHub Secrets:
-
-```bash
-base64 -w 0 upload-key.jks
-```
-
-### Bước 2: Thêm 3 Secrets vào GitHub Repo (`Settings → Secrets and variables → Actions`)
-
-1. `SIGNING_KEYSTORE_BASE64`: Chuỗi Base64 vừa xuất ở trên
-2. `STORE_PASSWORD`: Mật khẩu keystore bạn vừa đặt
-3. `KEY_PASSWORD`: Mật khẩu key alias `upload` (thường giống `STORE_PASSWORD`)
-
-> **Lưu ý**: Không commit tệp `upload-key.jks` lên Git.
+Nếu bạn đã cài ứng dụng trên một máy Android (từ AI Studio hoặc từ GitHub Releases), mở **Tài khoản & Dung lượng → Gửi file APK (.apk) cho máy khác** để gửi thẳng tệp cài đặt `.apk` qua Zalo, Telegram, Messenger hoặc Chia sẻ lân cận mà không cần mở trình duyệt.
 
 ---
 
-## 3. Tự động build & phát hành tệp APK lên GitHub Releases
+## 3. Tự động cập nhật đè không cần xóa app
 
-Mỗi khi muốn phát hành phiên bản mới cho người dùng Android:
+- Các bản build liên tiếp dùng chung chữ ký (cùng khóa mặc định hoặc cùng khóa phát hành riêng) và `versionCode` tự tăng sẽ **tự động cài đè giữ nguyên toàn bộ truyện Offline, tiến độ đọc và dấu trang**.
+- Khi kiểm tra cập nhật trong app, nếu tệp APK đúng phiên bản mới đã được tải sẵn trong máy, ứng dụng bỏ qua tải lại và gọi trình cài đặt ngay.
 
-- **Cách 1 (Gắn tag phiên bản)**:
-  ```bash
-  git tag v1.0.1
-  git push origin v1.0.1
-  ```
-- **Cách 2 (Chạy trực tiếp trên web GitHub)**: Vào tab **Actions → Build & Release APK → Run workflow**.
+### Tùy chọn nâng cao: Dùng khóa ký phát hành riêng (cho bản Release R8 nhỏ gọn nhất)
 
-GitHub Actions sẽ tự động build bản Release APK đã tối ưu R8, ký bằng khóa cố định, tạo `version.json` và đăng lên mục **Releases**.
+1. Tạo khóa ký 1 lần duy nhất:
+   ```bash
+   keytool -genkeypair -v -keystore upload-key.jks -alias upload \
+     -keyalg RSA -keysize 2048 -validity 10000
+   base64 -w 0 upload-key.jks
+   ```
+2. Thêm 3 Secrets vào **Settings → Secrets and variables → Actions** trên GitHub:
+   - `SIGNING_KEYSTORE_BASE64`
+   - `STORE_PASSWORD`
+   - `KEY_PASSWORD`
 
----
-
-## 4. Cách người dùng Android tải và tự cập nhật
-
-1. Người dùng mới tải tệp `MucGiay-vX.Y.Z.apk` từ trang **Releases** trên GitHub về điện thoại và cài đặt.
-2. Khi có phiên bản mới trên GitHub Releases:
-   - Mở **Mực Giấy → Tài khoản & Dung lượng → Phiên bản & Cập nhật GitHub** (hoặc thông báo cập nhật tự động khi mở app).
-   - Ứng dụng kiểm tra `version.json`, **chỉ tải về nếu phiên bản mới chưa có sẵn trong máy**, sau đó gọi trình cài đặt Android để **cập nhật đè trực tiếp mà không cần xóa ứng dụng cũ**.
+> **Lưu ý**: Lần đầu chuyển từ bản dùng khóa mặc định sang bản dùng khóa ký riêng cần gỡ bản cũ một lần; từ các bản dùng chung khóa ký riêng về sau sẽ cài đè giữ nguyên dữ liệu vĩnh viễn.

@@ -115,6 +115,7 @@ fun AccountProfileSheet(
   onClearAllOffline: () -> Unit,
   onOpenAppUpdate: () -> Unit,
   onShareApkReleases: () -> Unit,
+  onShareInstalledApk: () -> Unit,
   onSignInWithGoogle: () -> Unit,
   onSignOut: () -> Unit,
   onDismiss: () -> Unit,
@@ -367,9 +368,18 @@ fun AccountProfileSheet(
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.height(44.dp).testTag("share_apk_from_profile_button"),
               ) {
-                Icon(Icons.Rounded.Share, contentDescription = "Chia sẻ link tải APK", modifier = Modifier.size(16.dp))
+                Icon(Icons.Rounded.Share, contentDescription = "Chia sẻ link GitHub Releases", modifier = Modifier.size(16.dp))
               }
             }
+          }
+          OutlinedButton(
+            onClick = onShareInstalledApk,
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("share_installed_apk_button"),
+          ) {
+            Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("Gửi file APK (.apk) cho máy khác", maxLines = 1)
           }
         }
       }

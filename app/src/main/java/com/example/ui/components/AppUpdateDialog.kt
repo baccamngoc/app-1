@@ -65,6 +65,7 @@ fun AppUpdateSheet(
   onTriggerInstallNow: (ReleaseUpdateInfo, File) -> Unit,
   onOpenReleasesPage: (String) -> Unit,
   onShareReleasesLink: (String) -> Unit,
+  onShareInstalledApk: () -> Unit,
   onDismiss: () -> Unit,
 ) {
   val palette = LocalReaderPalette.current
@@ -381,6 +382,15 @@ fun AppUpdateSheet(
       }
 
       HorizontalDivider(color = palette.border)
+      OutlinedButton(
+        onClick = onShareInstalledApk,
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("update_sheet_share_apk_button"),
+      ) {
+        Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(modifier = Modifier.width(8.dp))
+        Text("Gửi trực tiếp tệp APK (.apk) đang cài")
+      }
       Text(
         text = "Cài đè trực tiếp không cần xóa app: dữ liệu truyện Offline, tiến độ đọc và dấu trang được giữ nguyên.",
         style = MaterialTheme.typography.bodySmall,
