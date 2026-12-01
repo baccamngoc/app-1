@@ -16,8 +16,21 @@ android {
     applicationId = "com.aistudio.mucgiay.vqtxkp"
     minSdk = 24
     targetSdk = 36
-    versionCode = 1
-    versionName = "1.0"
+    val ciVersionCode =
+      (project.findProperty("appVersionCode") as? String)?.toIntOrNull()
+        ?: System.getenv("APP_VERSION_CODE")?.toIntOrNull()
+        ?: 1
+    val ciVersionName =
+      (project.findProperty("appVersionName") as? String)?.takeIf { it.isNotBlank() }
+        ?: System.getenv("APP_VERSION_NAME")?.takeIf { it.isNotBlank() }
+        ?: "1.0.0"
+    val defaultRepo =
+      (project.findProperty("githubUpdateRepo") as? String)?.takeIf { it.isNotBlank() }
+        ?: System.getenv("GITHUB_REPOSITORY")?.takeIf { it.isNotBlank() }
+        ?: ""
+    versionCode = ciVersionCode
+    versionName = ciVersionName
+    buildConfigField("String", "GITHUB_UPDATE_REPO", "\"${defaultRepo.replace("\"", "")}\"")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

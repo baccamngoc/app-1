@@ -20,8 +20,10 @@ import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -46,6 +48,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
 import com.example.model.CloudBook
 import com.example.model.StorageStats
 import com.example.ui.theme.LocalReaderPalette
@@ -104,11 +107,14 @@ fun AccountProfileSheet(
   totalBooks: Int,
   localBooks: Int,
   storageStats: StorageStats,
+  configuredUpdateRepo: String,
   isNightMode: Boolean,
   isSigningIn: Boolean = false,
   onToggleNightMode: () -> Unit,
   onClearOnlineCache: () -> Unit,
   onClearAllOffline: () -> Unit,
+  onOpenAppUpdate: () -> Unit,
+  onShareApkReleases: () -> Unit,
   onSignInWithGoogle: () -> Unit,
   onSignOut: () -> Unit,
   onDismiss: () -> Unit,
@@ -293,6 +299,76 @@ fun AccountProfileSheet(
               Icon(Icons.Rounded.DeleteSweep, contentDescription = null, modifier = Modifier.size(16.dp))
               Spacer(modifier = Modifier.width(6.dp))
               Text("Xóa Offline", maxLines = 1)
+            }
+          }
+        }
+      }
+
+      // App version & GitHub APK auto-updater card
+      Surface(
+        color = palette.background,
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        Column(
+          modifier = Modifier.padding(16.dp),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              Icon(
+                imageVector = Icons.Rounded.SystemUpdate,
+                contentDescription = null,
+                tint = palette.accent,
+                modifier = Modifier.size(18.dp),
+              )
+              Spacer(modifier = Modifier.width(8.dp))
+              Text(
+                text = "Phiên bản & Cập nhật GitHub",
+                style = MaterialTheme.typography.titleMedium,
+                color = palette.textPrimary,
+                fontWeight = FontWeight.SemiBold,
+              )
+            }
+            Text(
+              text = "v${BuildConfig.VERSION_NAME}",
+              style = MaterialTheme.typography.labelLarge,
+              color = palette.accent,
+              fontWeight = FontWeight.Bold,
+            )
+          }
+          Text(
+            text =
+              if (configuredUpdateRepo.isNotBlank()) "Repo: $configuredUpdateRepo (Cài đè giữ dữ liệu)"
+              else "Chưa gắn repo GitHub — bấm để cấu hình kiểm tra APK mới",
+            style = MaterialTheme.typography.bodySmall,
+            color = palette.textSecondary,
+          )
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            OutlinedButton(
+              onClick = onOpenAppUpdate,
+              shape = RoundedCornerShape(12.dp),
+              modifier = Modifier.weight(1f).height(44.dp).testTag("check_update_button"),
+            ) {
+              Icon(Icons.Rounded.SystemUpdate, contentDescription = null, modifier = Modifier.size(16.dp))
+              Spacer(modifier = Modifier.width(6.dp))
+              Text("Kiểm tra bản mới", maxLines = 1)
+            }
+            if (configuredUpdateRepo.isNotBlank()) {
+              OutlinedButton(
+                onClick = onShareApkReleases,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.height(44.dp).testTag("share_apk_from_profile_button"),
+              ) {
+                Icon(Icons.Rounded.Share, contentDescription = "Chia sẻ link tải APK", modifier = Modifier.size(16.dp))
+              }
             }
           }
         }

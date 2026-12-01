@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
 import android.app.Activity
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -47,6 +49,7 @@ import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.OfflinePin
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -100,6 +103,7 @@ import com.example.model.LibraryBookUi
 import com.example.ui.auth.onGoogleSignInClicked
 import com.example.ui.auth.signOutUser
 import com.example.ui.components.AccountProfileSheet
+import com.example.ui.components.AppUpdateSheet
 import com.example.ui.components.DriveLinkImportDialog
 import com.example.ui.components.GoogleDriveBrowserSheet
 import com.example.ui.components.ImportSourceSheet
@@ -112,6 +116,8 @@ import com.example.ui.theme.FormatPdfColor
 import com.example.ui.theme.FormatTxtColor
 import com.example.ui.theme.FormatZipColor
 import com.example.ui.theme.LocalReaderPalette
+import com.example.update.AppUpdateManager
+import com.example.viewmodel.AppUpdateState
 import com.example.viewmodel.LibraryFilter
 import com.example.viewmodel.LibraryUiState
 import com.example.viewmodel.LibraryViewModel
@@ -133,6 +139,7 @@ fun LibraryScreen(
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
   val credentialManager = remember(context) { CredentialManager.create(context) }
+  val updateManager = remember(context) { AppUpdateManager(context.applicationContext) }
   val palette = LocalReaderPalette.current
 
   val libraryState by viewModel.libraryState.collectAsStateWithLifecycle()
@@ -143,6 +150,10 @@ fun LibraryScreen(
   val storageStats by viewModel.storageStats.collectAsStateWithLifecycle()
   val snackbarMessage by viewModel.snackbarMessage.collectAsStateWithLifecycle()
   val readerPreferences by viewModel.readerPreferences.collectAsStateWithLifecycle()
+  val configuredUpdateRepo by viewModel.configuredUpdateRepo.collectAsStateWithLifecycle()
+  val appUpdateState by viewModel.appUpdateState.collectAsStateWithLifecycle()
+  val pendingInstallApk by viewModel.pendingInstallApk.collectAsStateWithLifecycle()
+  val updateBannerDismissed by viewModel.updateBannerDismissed.collectAsStateWithLifecycle()
 
   val driveAccessToken by viewModel.driveAccessToken.collectAsStateWithLifecycle()
   val driveBrowseScope by viewModel.driveBrowseScope.collectAsStateWithLifecycle()
@@ -154,6 +165,7 @@ fun LibraryScreen(
 
   val snackbarHostState = remember { SnackbarHostState() }
   var showAccountSheet by remember { mutableStateOf(false) }
+  var showUpdateSheet by remember { mutableStateOf(false) }
   var showImportSourceSheet by remember { mutableStateOf(false) }
   var showDriveBrowserSheet by remember { mutableStateOf(false) }
   var showDriveLinkDialog by remember { mutableStateOf(false) }
@@ -201,6 +213,34 @@ fun LibraryScreen(
       },
     )
 
+  val installPermissionLauncher =
+    rememberLauncherForActivityResult(
+      contract = ActivityResultContracts.StartActivityForResult(),
+      onResult = { viewModel.onInstallPermissionReturned() },
+    )
+
+  fun openExternalUrl(url: String) {
+    runCatching {
+      context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+    }.onFailure {
+      viewModel.showMessage("Không thể mở trình duyệt cho liên kết này.")
+    }
+  }
+
+  fun shareReleasesUrl(url: String) {
+    runCatching {
+      val shareIntent =
+        Intent(Intent.ACTION_SEND).apply {
+          type = "text/plain"
+          putExtra(Intent.EXTRA_SUBJECT, "Tải ứng dụng đọc truyện Mực Giấy (APK)")
+          putExtra(Intent.EXTRA_TEXT, "Tải và cập nhật ứng dụng đọc truyện Mực Giấy tại: $url")
+        }
+      context.startActivity(Intent.createChooser(shareIntent, "Chia sẻ link tải APK"))
+    }.onFailure {
+      viewModel.showMessage("Không thể mở hộp thoại chia sẻ.")
+    }
+  }
+
   fun requestDriveConnect() {
     DriveAuthHelper.requestDriveAuthorization(
       context = context,
@@ -214,6 +254,17 @@ fun LibraryScreen(
 
   LaunchedEffect(Unit) {
     viewModel.refreshStorageAndIndices()
+    viewModel.autoCheckForUpdatesIfNeeded()
+  }
+
+  LaunchedEffect(pendingInstallApk) {
+    val apk = pendingInstallApk ?: return@LaunchedEffect
+    viewModel.consumePendingInstallApk()
+    runCatching {
+      context.startActivity(updateManager.createInstallApkIntent(apk))
+    }.onFailure {
+      viewModel.showMessage("Không thể mở trình cài đặt gói Android cho tệp APK.")
+    }
   }
 
   LaunchedEffect(snackbarMessage) {
@@ -373,11 +424,23 @@ fun LibraryScreen(
       totalBooks = allBooks.size,
       localBooks = allBooks.count { it.hasOfflineFile },
       storageStats = storageStats,
+      configuredUpdateRepo = configuredUpdateRepo,
       isNightMode = readerPreferences.parsedThemeMode.isNight,
       isSigningIn = isSigningIn,
       onToggleNightMode = { viewModel.toggleGlobalNightMode() },
       onClearOnlineCache = { viewModel.clearOnlineCache() },
       onClearAllOffline = { viewModel.clearAllOfflineFiles() },
+      onOpenAppUpdate = {
+        showAccountSheet = false
+        showUpdateSheet = true
+        if (configuredUpdateRepo.isNotBlank()) {
+          viewModel.checkForUpdates(manual = true)
+        }
+      },
+      onShareApkReleases = {
+        val url = updateManager.getReleasesPageUrl(configuredUpdateRepo)
+        if (url != null) shareReleasesUrl(url)
+      },
       onSignInWithGoogle = {
         isSigningIn = true
         onGoogleSignInClicked(
@@ -400,6 +463,23 @@ fun LibraryScreen(
         signOutUser(credentialManager, scope, onSignOutComplete = onSignedOut)
       },
       onDismiss = { showAccountSheet = false },
+    )
+  }
+
+  if (showUpdateSheet) {
+    AppUpdateSheet(
+      configuredRepo = configuredUpdateRepo,
+      updateState = appUpdateState,
+      onSaveRepo = viewModel::saveUpdateRepo,
+      onCheckUpdate = { viewModel.checkForUpdates(manual = true) },
+      onDownloadAndInstall = viewModel::downloadAndInstallUpdate,
+      onOpenInstallPermissionSettings = {
+        installPermissionLauncher.launch(updateManager.createUnknownSourcesSettingsIntent())
+      },
+      onTriggerInstallNow = viewModel::triggerInstallNow,
+      onOpenReleasesPage = ::openExternalUrl,
+      onShareReleasesLink = ::shareReleasesUrl,
+      onDismiss = { showUpdateSheet = false },
     )
   }
 
@@ -478,6 +558,58 @@ fun LibraryScreen(
       contentAlignment = Alignment.TopCenter,
     ) {
       Column(modifier = Modifier.widthIn(max = 720.dp).fillMaxSize()) {
+        val availableUpdate = appUpdateState as? AppUpdateState.UpdateAvailable
+        AnimatedVisibility(visible = availableUpdate != null && !updateBannerDismissed) {
+          if (availableUpdate != null) {
+            Surface(
+              color = palette.surface,
+              shape = RoundedCornerShape(16.dp),
+              modifier =
+                Modifier.fillMaxWidth()
+                  .padding(horizontal = 16.dp, vertical = 6.dp)
+                  .border(1.dp, palette.accent.copy(alpha = 0.5f), RoundedCornerShape(16.dp)),
+            ) {
+              Row(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Icon(
+                  imageVector = Icons.Rounded.SystemUpdate,
+                  contentDescription = null,
+                  tint = palette.accent,
+                  modifier = Modifier.size(22.dp),
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                  Text(
+                    text = "Có bản cập nhật mới v${availableUpdate.info.versionName}",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = palette.textPrimary,
+                    fontWeight = FontWeight.SemiBold,
+                  )
+                  Text(
+                    text = "Cài đè giữ nguyên truyện & tiến độ đọc",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = palette.textSecondary,
+                  )
+                }
+                Button(
+                  onClick = { showUpdateSheet = true },
+                  colors = ButtonDefaults.buttonColors(containerColor = palette.accent),
+                  shape = RoundedCornerShape(10.dp),
+                  contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                  modifier = Modifier.testTag("update_banner_button"),
+                ) {
+                  Text("Cập nhật")
+                }
+                IconButton(onClick = viewModel::dismissUpdateBanner) {
+                  Icon(Icons.Rounded.Close, contentDescription = "Đóng thông báo cập nhật")
+                }
+              }
+            }
+          }
+        }
+
         AnimatedVisibility(visible = isImporting || downloadProgress != null) {
           val dp = downloadProgress
           Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {

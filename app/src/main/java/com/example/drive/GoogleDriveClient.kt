@@ -573,7 +573,7 @@ class GoogleDriveClient {
         maxRequestsPerHost = 8
       }
 
-    private val sharedHttpClient: OkHttpClient =
+    internal val sharedHttpClient: OkHttpClient =
       OkHttpClient.Builder()
         .dispatcher(sharedDispatcher)
         .connectionPool(ConnectionPool(8, 3, TimeUnit.MINUTES))

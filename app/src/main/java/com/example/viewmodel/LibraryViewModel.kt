@@ -20,6 +20,9 @@ import com.example.model.ReaderThemeMode
 import com.example.model.StorageStats
 import com.example.reader.engine.BookStorageManager
 import com.example.reader.engine.ParsedBookMetadata
+import com.example.update.AppUpdateCheckResult
+import com.example.update.AppUpdateManager
+import com.example.update.ReleaseUpdateInfo
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -31,6 +34,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.io.File
 
 enum class LibraryFilter(val label: String) {
   ALL("Tất cả"),
@@ -58,11 +62,23 @@ sealed interface LibraryUiState {
   data class Error(val message: String) : LibraryUiState
 }
 
+sealed interface AppUpdateState {
+  data object Idle : AppUpdateState
+  data object Checking : AppUpdateState
+  data class UpToDate(val versionName: String, val versionCode: Int) : AppUpdateState
+  data class UpdateAvailable(val info: ReleaseUpdateInfo, val alreadyDownloaded: Boolean) : AppUpdateState
+  data class Downloading(val info: ReleaseUpdateInfo, val bytesRead: Long, val totalBytes: Long) : AppUpdateState
+  data class NeedsInstallPermission(val info: ReleaseUpdateInfo, val apkFile: File) : AppUpdateState
+  data class ReadyToInstall(val info: ReleaseUpdateInfo, val apkFile: File) : AppUpdateState
+  data class Error(val message: String) : AppUpdateState
+}
+
 class LibraryViewModel(
   private val repository: LibraryRepository,
   private val storageManager: BookStorageManager,
   private val currentUserId: String,
   private val driveClient: GoogleDriveClient = GoogleDriveClient(),
+  private val updateManager: AppUpdateManager? = null,
 ) : ViewModel() {
 
   val isGuestMode: Boolean
@@ -87,6 +103,19 @@ class LibraryViewModel(
 
   private val _snackbarMessage = MutableStateFlow<String?>(null)
   val snackbarMessage: StateFlow<String?> = _snackbarMessage.asStateFlow()
+
+  // App self-update via GitHub Releases
+  private val _configuredUpdateRepo = MutableStateFlow(updateManager?.getConfiguredRepo().orEmpty())
+  val configuredUpdateRepo: StateFlow<String> = _configuredUpdateRepo.asStateFlow()
+
+  private val _appUpdateState = MutableStateFlow<AppUpdateState>(AppUpdateState.Idle)
+  val appUpdateState: StateFlow<AppUpdateState> = _appUpdateState.asStateFlow()
+
+  private val _pendingInstallApk = MutableStateFlow<File?>(null)
+  val pendingInstallApk: StateFlow<File?> = _pendingInstallApk.asStateFlow()
+
+  private val _updateBannerDismissed = MutableStateFlow(false)
+  val updateBannerDismissed: StateFlow<Boolean> = _updateBannerDismissed.asStateFlow()
 
   // In-app Google Drive browser state
   private val _driveAccessToken = MutableStateFlow(DriveTokenCache.accessToken)
@@ -649,9 +678,138 @@ class LibraryViewModel(
   fun clearOnlineCache() {
     viewModelScope.launch {
       storageManager.clearOnlineCache()
+      updateManager?.clearCachedUpdates()
       refreshStorageAndIndices()
-      _snackbarMessage.value = "Đã dọn sạch bộ nhớ đệm đọc Online."
+      _snackbarMessage.value = "Đã dọn sạch bộ nhớ đệm đọc Online và tệp cài đặt tạm."
     }
+  }
+
+  // --- App Self-Update via GitHub Releases ---
+
+  fun saveUpdateRepo(rawInput: String) {
+    val manager = updateManager ?: return
+    val normalized = manager.setConfiguredRepo(rawInput)
+    _configuredUpdateRepo.value = normalized
+    if (normalized.isNotBlank()) {
+      checkForUpdates(manual = true)
+    } else {
+      _appUpdateState.value = AppUpdateState.Idle
+    }
+  }
+
+  fun autoCheckForUpdatesIfNeeded() {
+    val manager = updateManager ?: return
+    if (!manager.shouldAutoCheck()) return
+    checkForUpdates(manual = false)
+  }
+
+  fun checkForUpdates(manual: Boolean = true) {
+    val manager = updateManager ?: return
+    val repo = manager.getConfiguredRepo()
+    if (repo.isBlank()) {
+      if (manual) {
+        _appUpdateState.value =
+          AppUpdateState.Error("Chưa cấu hình GitHub repository (dạng owner/repo).")
+      }
+      return
+    }
+    if (_appUpdateState.value is AppUpdateState.Checking ||
+      _appUpdateState.value is AppUpdateState.Downloading
+    ) {
+      return
+    }
+    viewModelScope.launch {
+      _appUpdateState.value = AppUpdateState.Checking
+      try {
+        when (val result = manager.checkForUpdate(repo)) {
+          is AppUpdateCheckResult.UpdateAvailable -> {
+            _updateBannerDismissed.value = false
+            _appUpdateState.value =
+              AppUpdateState.UpdateAvailable(
+                info = result.info,
+                alreadyDownloaded = result.alreadyDownloaded,
+              )
+          }
+          is AppUpdateCheckResult.UpToDate -> {
+            _appUpdateState.value =
+              if (manual) {
+                AppUpdateState.UpToDate(result.currentVersionName, result.currentVersionCode)
+              } else {
+                AppUpdateState.Idle
+              }
+          }
+        }
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        _appUpdateState.value =
+          if (manual) {
+            AppUpdateState.Error(e.localizedMessage ?: "Không thể kiểm tra bản cập nhật.")
+          } else {
+            AppUpdateState.Idle
+          }
+      }
+    }
+  }
+
+  fun downloadAndInstallUpdate(info: ReleaseUpdateInfo) {
+    val manager = updateManager ?: return
+    viewModelScope.launch {
+      _appUpdateState.value = AppUpdateState.Downloading(info, 0L, info.sizeBytes)
+      try {
+        val apkFile =
+          manager.downloadOrReuseApk(info) { read, total ->
+            _appUpdateState.value = AppUpdateState.Downloading(info, read, total)
+          }
+        refreshStorageAndIndices()
+        if (manager.canInstallPackages()) {
+          _appUpdateState.value = AppUpdateState.ReadyToInstall(info, apkFile)
+          _pendingInstallApk.value = apkFile
+        } else {
+          _appUpdateState.value = AppUpdateState.NeedsInstallPermission(info, apkFile)
+        }
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        _appUpdateState.value =
+          AppUpdateState.Error(e.localizedMessage ?: "Không thể tải tệp APK cập nhật.")
+      }
+    }
+  }
+
+  fun onInstallPermissionReturned() {
+    val manager = updateManager ?: return
+    val current = _appUpdateState.value
+    val (info, apkFile) =
+      when (current) {
+        is AppUpdateState.NeedsInstallPermission -> current.info to current.apkFile
+        is AppUpdateState.ReadyToInstall -> current.info to current.apkFile
+        else -> return
+      }
+    if (manager.canInstallPackages()) {
+      _appUpdateState.value = AppUpdateState.ReadyToInstall(info, apkFile)
+      _pendingInstallApk.value = apkFile
+    } else {
+      _snackbarMessage.value = "Bạn cần bật \"Cho phép từ nguồn này\" để cài đè bản mới."
+    }
+  }
+
+  fun triggerInstallNow(info: ReleaseUpdateInfo, apkFile: File) {
+    val manager = updateManager ?: return
+    if (manager.canInstallPackages()) {
+      _appUpdateState.value = AppUpdateState.ReadyToInstall(info, apkFile)
+      _pendingInstallApk.value = apkFile
+    } else {
+      _appUpdateState.value = AppUpdateState.NeedsInstallPermission(info, apkFile)
+    }
+  }
+
+  fun consumePendingInstallApk() {
+    _pendingInstallApk.value = null
+  }
+
+  fun dismissUpdateBanner() {
+    _updateBannerDismissed.value = true
   }
 
   fun clearAllOfflineFiles() {

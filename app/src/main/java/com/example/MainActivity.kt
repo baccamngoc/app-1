@@ -37,6 +37,7 @@ import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.VerticalReaderScreen
 import com.example.ui.theme.MucGiayTheme
+import com.example.update.AppUpdateManager
 import com.example.viewmodel.LibraryViewModel
 import com.example.viewmodel.ReaderViewModel
 import com.google.firebase.Firebase
@@ -121,6 +122,7 @@ private fun ReaderAppShell(
 ) {
   val context = LocalContext.current
   val storageManager = remember(context) { BookStorageManager(context.applicationContext) }
+  val updateManager = remember(context) { AppUpdateManager(context.applicationContext) }
   val repositoryProvider: (android.app.Application) -> LibraryRepository =
     remember(user?.uid) {
       if (user != null) {
@@ -144,6 +146,7 @@ private fun ReaderAppShell(
               repository = repositoryProvider(app),
               storageManager = storageManager,
               currentUserId = effectiveUid,
+              updateManager = updateManager,
             )
           }
         },
