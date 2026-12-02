@@ -1,8 +1,16 @@
 {
-  "name": "thu-vien-apk",
-  "compatibility_date": "2026-01-01",
+  "name": "app-1",
+  "main": "index.js",
+  "compatibility_date": "2026-12-02",
   "assets": {
     "directory": "./cloudflare-site",
-    "not_found_handling": "single-page-application"
-  }
+    "binding": "ASSETS"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "app-1",
+      "database_id": "c9d92acd-d5fd-466d-a1f8-589db6f933cb"
+    }
+  ]
 }
