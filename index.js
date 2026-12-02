@@ -249,6 +249,74 @@ export default {
       }
     }
 
+    if (path === "/api/stats/summary" && request.method === "GET") {
+      if (!env.DB) {
+        return jsonResponse({ success: false, error: "D1 database binding DB is not configured" }, 503);
+      }
+      try {
+        await ensureSchema(env.DB);
+        const storyStats = await env.DB.prepare(
+          `SELECT
+             COUNT(*) AS total_stories,
+             COALESCE(SUM(total_views), 0) AS total_views
+           FROM stories`
+        ).first();
+        const userStats = await env.DB.prepare(
+          `SELECT
+             COUNT(*) AS total_readers,
+             COALESCE(SUM(read_minutes), 0) AS total_read_minutes,
+             COALESCE(SUM(books_read), 0) AS total_books_read
+           FROM users`
+        ).first();
+        const dlStats = await env.DB.prepare(
+          `SELECT COALESCE(SUM(count), 0) AS total_downloads FROM download_stats`
+        ).first();
+
+        return jsonResponse({
+          success: true,
+          data: {
+            total_stories: Number(storyStats?.total_stories) || 0,
+            total_views: Number(storyStats?.total_views) || 0,
+            total_readers: Number(userStats?.total_readers) || 0,
+            total_read_minutes: Number(userStats?.total_read_minutes) || 0,
+            total_books_read: Number(userStats?.total_books_read) || 0,
+            total_downloads: Number(dlStats?.total_downloads) || 0,
+          },
+        });
+      } catch {
+        return jsonResponse({ success: false, error: "Failed to load summary stats" }, 500);
+      }
+    }
+
+    if (path === "/api/users/me" && request.method === "GET") {
+      if (!env.DB) {
+        return jsonResponse({ success: false, error: "D1 database binding DB is not configured" }, 503);
+      }
+      try {
+        const uid = (url.searchParams.get("uid") || "").trim().slice(0, 128);
+        if (!uid) {
+          return jsonResponse({ success: false, error: "uid is required" }, 400);
+        }
+        await ensureSchema(env.DB);
+        const user = await env.DB.prepare(
+          `SELECT
+             uid,
+             display_name,
+             avatar_url,
+             COALESCE(points, 0) AS points,
+             COALESCE(read_minutes, 0) AS read_minutes,
+             COALESCE(books_read, 0) AS books_read
+           FROM users
+           WHERE uid = ?1`
+        )
+          .bind(uid)
+          .first();
+        return jsonResponse({ success: true, data: user || null });
+      } catch {
+        return jsonResponse({ success: false, error: "Failed to load user profile" }, 500);
+      }
+    }
+
     if (path === "/api/users/sync" && request.method === "POST") {
       if (!env.DB) {
         return jsonResponse({ success: false, error: "D1 database binding DB is not configured" }, 503);

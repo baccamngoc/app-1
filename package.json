@@ -1,0 +1,12 @@
+{
+  "name": "thu-vien-cloudflare-portal",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Cổng web đọc truyện giấy ấm, bảng xếp hạng D1 và tải APK Thư Viện trên Cloudflare Workers.",
+  "scripts": {
+    "dev": "npx wrangler dev",
+    "deploy": "npx wrangler deploy",
+    "db:init": "npx wrangler d1 execute app-1 --remote --file=./schema.sql",
+    "db:migrate": "npx wrangler d1 execute app-1 --remote --file=./migrations/001_add_reader_stats.sql"
+  }
+}

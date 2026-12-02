@@ -5,6 +5,8 @@
   const STORAGE_UID_KEY = "thu_vien_active_uid";
   const STORAGE_REM_SEC_KEY = "thu_vien_read_rem_seconds";
   const STORAGE_COMPLETED_KEY = "thu_vien_completed_stories";
+  const STORAGE_READER_FONT_KEY = "thu_vien_reader_font_px";
+  const STORAGE_READER_SURFACE_KEY = "thu_vien_reader_surface";
 
   const params = new URLSearchParams(window.location.search);
   const rawRepo = (params.get("repo") || "").trim();
@@ -14,6 +16,7 @@
   const repoUrl = `https://github.com/${repo}`;
 
   // DOM References
+  const brandHomeLink = document.getElementById("brand-home-link");
   const navTabs = document.querySelectorAll(".nav-tab");
   const panels = {
     stories: document.getElementById("panel-stories"),
@@ -23,10 +26,20 @@
 
   const storiesCountPill = document.getElementById("stories-count-pill");
   const storySearchInput = document.getElementById("story-search-input");
+  const storyFormatChips = document.getElementById("story-format-chips");
   const refreshStoriesBtn = document.getElementById("refresh-stories-btn");
   const storiesStatusEl = document.getElementById("stories-status");
   const storiesGridEl = document.getElementById("stories-grid");
   const jumpApkBtn = document.getElementById("jump-apk-btn");
+  const jumpRankBtn = document.getElementById("jump-rank-btn");
+  const openLocalBookBtn = document.getElementById("open-local-book-btn");
+  const localBookInput = document.getElementById("local-book-input");
+
+  const statTotalStories = document.getElementById("stat-total-stories");
+  const statTotalViews = document.getElementById("stat-total-views");
+  const statTotalMinutes = document.getElementById("stat-total-minutes");
+  const statTotalBooks = document.getElementById("stat-total-books");
+  const statTotalDownloads = document.getElementById("stat-total-downloads");
 
   const subtabStoriesBtn = document.getElementById("subtab-stories-btn");
   const subtabReadersBtn = document.getElementById("subtab-readers-btn");
@@ -40,17 +53,35 @@
   const activeUidLabel = document.getElementById("active-uid-label");
   const profileModal = document.getElementById("profile-modal");
   const profileCloseBtn = document.getElementById("profile-close-btn");
+  const profileStatsCard = document.getElementById("profile-stats-card");
+  const profileLiveName = document.getElementById("profile-live-name");
+  const profileLiveUid = document.getElementById("profile-live-uid");
+  const profileLivePoints = document.getElementById("profile-live-points");
+  const profileLiveMinutes = document.getElementById("profile-live-minutes");
+  const profileLiveBooks = document.getElementById("profile-live-books");
+  const profileNameInput = document.getElementById("profile-name-input");
+  const profileEmailInput = document.getElementById("profile-email-input");
   const profileUidInput = document.getElementById("profile-uid-input");
+  const profileFeedback = document.getElementById("profile-feedback");
   const profileSaveBtn = document.getElementById("profile-save-btn");
   const profileClearBtn = document.getElementById("profile-clear-btn");
 
   const readerModal = document.getElementById("reader-modal");
+  const readerModalSheet = document.getElementById("reader-modal-sheet");
   const readerFormatPill = document.getElementById("reader-format-pill");
   const readerModalTitle = document.getElementById("reader-modal-title");
   const readerModalAuthor = document.getElementById("reader-modal-author");
   const readerTimerPill = document.getElementById("reader-timer-pill");
   const readerCompleteBtn = document.getElementById("reader-complete-btn");
   const readerCloseBtn = document.getElementById("reader-close-btn");
+  const readerChapterNav = document.getElementById("reader-chapter-nav");
+  const readerPrevChBtn = document.getElementById("reader-prev-ch-btn");
+  const readerChapterSelect = document.getElementById("reader-chapter-select");
+  const readerNextChBtn = document.getElementById("reader-next-ch-btn");
+  const readerFontDec = document.getElementById("reader-font-dec");
+  const readerFontInc = document.getElementById("reader-font-inc");
+  const readerFontLabel = document.getElementById("reader-font-label");
+  const readerProgressFill = document.getElementById("reader-progress-fill");
   const readerBody = document.getElementById("reader-body");
   const readerSyncStatus = document.getElementById("reader-sync-status");
   const readerDownloadFileLink = document.getElementById("reader-download-file-link");
@@ -78,18 +109,24 @@
   const metaThemeColor = document.getElementById("meta-theme-color");
 
   let activeTab = "stories";
+  let activeFormatFilter = "ALL";
   let activeRankSubtab = "stories";
   let activeRankPeriod = "week";
   let cachedNewStories = [];
   let cachedStoryRank = [];
   let cachedUserRank = [];
+  let cachedProfile = null;
   let activeDownloadUrl = "";
   let activeReleaseTag = "latest";
 
   let activeReaderStory = null;
+  let activeBlobUrl = null;
+  let readerChapters = [];
+  let readerChapterIndex = 0;
   let readerSessionStartMs = 0;
   let readerTimerHandle = null;
   let readerMarkedCompleteThisOpen = false;
+  let readerFontPx = Math.min(26, Math.max(14, parseInt(readStorage(STORAGE_READER_FONT_KEY, "18"), 10) || 18));
 
   // --- Utilities ---
   function readStorage(key, fallback = "") {
@@ -139,8 +176,8 @@
     if (typeof fileUrl !== "string") return "EBOOK";
     const clean = fileUrl.trim().split("?")[0].split("#")[0];
     const ext = (clean.split(".").pop() || "").toUpperCase();
-    const supported = new Set(["EPUB", "MOBI", "AZW3", "PDF", "DOCX", "DOC", "TXT", "HTML", "ZIP", "CBZ", "7Z", "RAR"]);
-    return supported.has(ext) ? ext : "EBOOK";
+    const supported = new Set(["EPUB", "MOBI", "AZW3", "PDF", "DOCX", "DOC", "TXT", "MD", "HTML", "HTM", "ZIP", "CBZ", "7Z", "RAR"]);
+    return supported.has(ext) ? (ext === "HTM" ? "HTML" : ext) : "EBOOK";
   }
 
   function formatReadDuration(totalMinutes) {
@@ -175,8 +212,11 @@
   function updateProfileChip() {
     const uid = getActiveUid();
     if (uid) {
-      const matched = cachedUserRank.find((u) => u.uid === uid);
-      activeUidLabel.textContent = matched?.display_name || `UID: ${uid.slice(0, 10)}…`;
+      const matched =
+        (cachedProfile && cachedProfile.uid === uid ? cachedProfile : null) ||
+        cachedUserRank.find((u) => u.uid === uid);
+      const ptsSuffix = matched ? ` • ${Number(matched.points) || 0}đ` : "";
+      activeUidLabel.textContent = `${matched?.display_name || `UID: ${uid.slice(0, 8)}…`}${ptsSuffix}`;
       profileChipBtn.classList.add("is-linked");
     } else {
       activeUidLabel.textContent = "Chế độ khách";
@@ -194,13 +234,13 @@
     }
   }
 
-  function markStoryCompletedLocally(storyId) {
+  function markStoryCompletedLocally(storyKey) {
     const set = getCompletedStoriesSet();
-    set.add(String(storyId));
+    set.add(String(storyKey));
     writeStorage(STORAGE_COMPLETED_KEY, JSON.stringify([...set]));
   }
 
-  // --- Theme ---
+  // --- Theme & Reader Appearance ---
   function applyTheme(theme) {
     const isDark = theme === "dark";
     document.documentElement.setAttribute("data-theme", isDark ? "dark" : "light");
@@ -225,8 +265,54 @@
     writeStorage(STORAGE_THEME_KEY, next);
   });
 
-  // --- Tabs ---
-  function switchTab(tab) {
+  function applyReaderAppearance(surface = null) {
+    const chosenSurface =
+      surface ||
+      readStorage(STORAGE_READER_SURFACE_KEY, "") ||
+      (document.documentElement.getAttribute("data-theme") === "dark" ? "night" : "paper");
+    readerModalSheet.setAttribute("data-reader-surface", chosenSurface);
+    document.querySelectorAll(".surface-dot").forEach((btn) => {
+      btn.classList.toggle("is-active", btn.getAttribute("data-surface") === chosenSurface);
+    });
+    readerBody.style.fontSize = `${readerFontPx}px`;
+    readerFontLabel.textContent = `${readerFontPx}px`;
+  }
+
+  document.querySelectorAll(".surface-dot").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const surface = btn.getAttribute("data-surface") || "paper";
+      writeStorage(STORAGE_READER_SURFACE_KEY, surface);
+      applyReaderAppearance(surface);
+    });
+  });
+
+  readerFontDec.addEventListener("click", () => {
+    readerFontPx = Math.max(14, readerFontPx - 2);
+    writeStorage(STORAGE_READER_FONT_KEY, String(readerFontPx));
+    applyReaderAppearance();
+  });
+
+  readerFontInc.addEventListener("click", () => {
+    readerFontPx = Math.min(26, readerFontPx + 2);
+    writeStorage(STORAGE_READER_FONT_KEY, String(readerFontPx));
+    applyReaderAppearance();
+  });
+
+  // --- SPA Route & Tabs ---
+  function tabFromPath(pathname) {
+    const p = (pathname || "/").toLowerCase();
+    if (p.includes("rank")) return "rank";
+    if (p.includes("apk") || p.includes("tai")) return "apk";
+    return "stories";
+  }
+
+  function pathForTab(tab) {
+    if (tab === "rank") return "/dua-rank";
+    if (tab === "apk") return "/tai-apk";
+    return "/";
+  }
+
+  function switchTab(tab, updateUrl = true) {
     activeTab = tab;
     navTabs.forEach((btn) => {
       btn.classList.toggle("is-active", btn.getAttribute("data-tab") === tab);
@@ -234,6 +320,11 @@
     Object.entries(panels).forEach(([name, el]) => {
       if (el) el.classList.toggle("hidden", name !== tab);
     });
+
+    if (updateUrl && window.history && window.location.pathname !== pathForTab(tab)) {
+      window.history.pushState({ tab }, "", pathForTab(tab) + window.location.search);
+    }
+
     if (tab === "stories" && cachedNewStories.length === 0) {
       loadNewStories();
     } else if (tab === "rank") {
@@ -246,13 +337,72 @@
   }
 
   navTabs.forEach((btn) => {
-    btn.addEventListener("click", () => {
-      switchTab(btn.getAttribute("data-tab") || "stories");
-    });
+    btn.addEventListener("click", () => switchTab(btn.getAttribute("data-tab") || "stories"));
   });
 
-  if (jumpApkBtn) {
-    jumpApkBtn.addEventListener("click", () => switchTab("apk"));
+  if (brandHomeLink) {
+    brandHomeLink.addEventListener("click", (e) => {
+      e.preventDefault();
+      switchTab("stories");
+    });
+  }
+  if (jumpApkBtn) jumpApkBtn.addEventListener("click", () => switchTab("apk"));
+  if (jumpRankBtn) jumpRankBtn.addEventListener("click", () => switchTab("rank"));
+
+  window.addEventListener("popstate", () => {
+    switchTab(tabFromPath(window.location.pathname), false);
+  });
+
+  // --- Summary & Profile API ---
+  async function loadSummaryStats() {
+    try {
+      const resp = await fetch("/api/stats/summary");
+      const data = await resp.json();
+      if (!resp.ok || !data.success || !data.data) return;
+      const d = data.data;
+      statTotalStories.textContent = String(d.total_stories || 0);
+      statTotalViews.textContent = String(d.total_views || 0);
+      statTotalMinutes.textContent = formatReadDuration(d.total_read_minutes || 0);
+      statTotalBooks.textContent = String(d.total_books_read || 0);
+      statTotalDownloads.textContent = String(d.total_downloads || 0);
+    } catch {
+      // ignore optional summary errors
+    }
+  }
+
+  async function loadActiveProfile() {
+    const uid = getActiveUid();
+    if (!uid) {
+      cachedProfile = null;
+      updateProfileChip();
+      renderProfileCard();
+      return;
+    }
+    try {
+      const resp = await fetch(`/api/users/me?uid=${encodeURIComponent(uid)}`);
+      const data = await resp.json();
+      if (resp.ok && data.success) {
+        cachedProfile = data.data || null;
+        updateProfileChip();
+        renderProfileCard();
+      }
+    } catch {
+      // ignore network error
+    }
+  }
+
+  function renderProfileCard() {
+    const uid = getActiveUid();
+    if (!uid || !cachedProfile) {
+      profileStatsCard.classList.add("hidden");
+      return;
+    }
+    profileStatsCard.classList.remove("hidden");
+    profileLiveName.textContent = cachedProfile.display_name || "Độc giả";
+    profileLiveUid.textContent = `UID: ${cachedProfile.uid.slice(0, 14)}`;
+    profileLivePoints.textContent = `${Number(cachedProfile.points) || 0} điểm`;
+    profileLiveMinutes.textContent = formatReadDuration(cachedProfile.read_minutes || 0);
+    profileLiveBooks.textContent = `${Number(cachedProfile.books_read) || 0} cuốn`;
   }
 
   // --- Story & Rank Rendering (safe DOM builders, zero innerHTML) ---
@@ -334,24 +484,43 @@
     return card;
   }
 
+  function matchesFormatFilter(story) {
+    if (activeFormatFilter === "ALL") return true;
+    const fmt = detectFormatLabel(story.file_url);
+    if (activeFormatFilter === "TEXT") return fmt === "TXT" || fmt === "HTML" || fmt === "MD";
+    return fmt === activeFormatFilter;
+  }
+
   function renderNewStories() {
     const q = (storySearchInput.value || "").trim().toLowerCase();
-    const list = q
-      ? cachedNewStories.filter(
-          (s) =>
-            (s.title || "").toLowerCase().includes(q) ||
-            (s.author || "").toLowerCase().includes(q)
-        )
-      : cachedNewStories;
+    const list = cachedNewStories.filter((s) => {
+      const matchesQuery =
+        !q ||
+        (s.title || "").toLowerCase().includes(q) ||
+        (s.author || "").toLowerCase().includes(q);
+      return matchesQuery && matchesFormatFilter(s);
+    });
 
     storiesGridEl.replaceChildren();
     storiesCountPill.textContent = `${cachedNewStories.length} đầu sách trên D1`;
 
     if (list.length === 0) {
+      storiesStatusEl.replaceChildren();
       storiesStatusEl.classList.remove("hidden");
-      storiesStatusEl.textContent = q
-        ? "Không tìm thấy truyện phù hợp với từ khóa."
-        : "Chưa có truyện nào trong bảng stories trên D1.";
+      const msg = document.createElement("span");
+      msg.textContent =
+        q || activeFormatFilter !== "ALL"
+          ? "Không tìm thấy truyện phù hợp với bộ lọc hiện tại."
+          : "Kho D1 chưa có đầu sách nào. Bạn có thể mở đọc trực tiếp tệp EPUB, TXT, HTML hoặc PDF từ máy của mình ngay bây giờ.";
+      storiesStatusEl.appendChild(msg);
+      if (!q && activeFormatFilter === "ALL") {
+        const tryBtn = document.createElement("button");
+        tryBtn.type = "button";
+        tryBtn.className = "btn btn-primary";
+        tryBtn.textContent = "Mở sách từ máy để đọc thử";
+        tryBtn.addEventListener("click", () => localBookInput.click());
+        storiesStatusEl.appendChild(tryBtn);
+      }
       return;
     }
 
@@ -376,9 +545,17 @@
       renderNewStories();
     } catch {
       storiesCountPill.textContent = "Chưa kết nối D1";
+      storiesStatusEl.replaceChildren();
       storiesStatusEl.classList.remove("hidden");
-      storiesStatusEl.textContent =
-        "Chưa lấy được danh sách truyện từ Worker D1 (kiểm tra binding DB hoặc dữ liệu bảng stories).";
+      const msg = document.createElement("span");
+      msg.textContent =
+        "Chưa lấy được danh sách truyện từ Worker D1 (bạn vẫn có thể đọc tệp sách từ máy hoặc tải APK).";
+      const tryBtn = document.createElement("button");
+      tryBtn.type = "button";
+      tryBtn.className = "btn btn-primary";
+      tryBtn.textContent = "Mở sách từ máy (.EPUB, .TXT, .HTML, .PDF)";
+      tryBtn.addEventListener("click", () => localBookInput.click());
+      storiesStatusEl.append(msg, tryBtn);
     }
   }
 
@@ -518,6 +695,7 @@
         selectBtn.textContent = currentUid === user.uid ? "Đang chọn" : "Đọc bằng tài khoản này";
         selectBtn.addEventListener("click", () => {
           writeStorage(STORAGE_UID_KEY, user.uid);
+          cachedProfile = user;
           updateProfileChip();
           renderRankTab();
         });
@@ -554,37 +732,303 @@
     });
   });
 
-  refreshStoriesBtn.addEventListener("click", loadNewStories);
+  if (storyFormatChips) {
+    storyFormatChips.querySelectorAll(".chip-btn").forEach((chip) => {
+      chip.addEventListener("click", () => {
+        storyFormatChips.querySelectorAll(".chip-btn").forEach((c) => c.classList.remove("is-active"));
+        chip.classList.add("is-active");
+        activeFormatFilter = chip.getAttribute("data-format") || "ALL";
+        renderNewStories();
+      });
+    });
+  }
+
+  refreshStoriesBtn.addEventListener("click", () => {
+    loadNewStories();
+    loadSummaryStats();
+  });
   storySearchInput.addEventListener("input", renderNewStories);
   refreshRankBtn.addEventListener("click", () => {
     loadStoryRank(activeRankPeriod);
     loadUserRank();
   });
 
-  // --- Profile UID Modal ---
+  // --- Profile Sync Modal ---
   profileChipBtn.addEventListener("click", () => {
     profileUidInput.value = getActiveUid();
+    profileFeedback.classList.add("hidden");
+    renderProfileCard();
     profileModal.classList.remove("hidden");
   });
 
   profileCloseBtn.addEventListener("click", () => profileModal.classList.add("hidden"));
 
-  profileSaveBtn.addEventListener("click", () => {
-    const val = (profileUidInput.value || "").trim().slice(0, 128);
-    writeStorage(STORAGE_UID_KEY, val);
-    updateProfileChip();
-    profileModal.classList.add("hidden");
+  async function deriveWebUid(email) {
+    const clean = email.trim().toLowerCase();
+    if (window.crypto && window.crypto.subtle) {
+      const buf = await window.crypto.subtle.digest("SHA-256", new TextEncoder().encode(clean));
+      const hex = Array.from(new Uint8Array(buf))
+        .slice(0, 10)
+        .map((b) => b.toString(16).padStart(2, "0"))
+        .join("");
+      return `web_${hex}`;
+    }
+    return `web_${clean.replace(/[^a-z0-9]/g, "").slice(0, 24)}`;
+  }
+
+  profileSaveBtn.addEventListener("click", async () => {
+    const manualUid = (profileUidInput.value || "").trim().slice(0, 128);
+    const displayName = (profileNameInput.value || "").trim().slice(0, 120);
+    const email = (profileEmailInput.value || "").trim().slice(0, 255);
+
+    if (!manualUid && !email) {
+      profileFeedback.textContent = "Vui lòng nhập Email (để tạo hồ sơ) hoặc dán UID có sẵn.";
+      profileFeedback.classList.remove("hidden");
+      return;
+    }
+
+    const targetUid = manualUid || (await deriveWebUid(email));
+    if (email) {
+      profileSaveBtn.disabled = true;
+      try {
+        const resp = await fetch("/api/users/sync", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            uid: targetUid,
+            email,
+            display_name: displayName || email.split("@")[0],
+            avatar_url: null,
+          }),
+        });
+        const data = await resp.json();
+        if (!resp.ok || !data.success) {
+          throw new Error(data.error || "Sync failed");
+        }
+        cachedProfile = data.data;
+      } catch {
+        profileFeedback.textContent = "Không thể đồng bộ hồ sơ lên D1 lúc này.";
+        profileFeedback.classList.remove("hidden");
+        profileSaveBtn.disabled = false;
+        return;
+      }
+      profileSaveBtn.disabled = false;
+    }
+
+    writeStorage(STORAGE_UID_KEY, targetUid);
+    await loadActiveProfile();
+    loadSummaryStats();
     if (activeTab === "rank") renderRankTab();
+    profileModal.classList.add("hidden");
   });
 
   profileClearBtn.addEventListener("click", () => {
     writeStorage(STORAGE_UID_KEY, "");
+    cachedProfile = null;
     updateProfileChip();
+    renderProfileCard();
     profileModal.classList.add("hidden");
     if (activeTab === "rank") renderRankTab();
   });
 
+  // --- Built-in Safe Pure-JS ZIP & EPUB Parser ---
+  function findEocdOffset(bytes) {
+    const minOffset = Math.max(0, bytes.length - 65557);
+    for (let i = bytes.length - 22; i >= minOffset; i -= 1) {
+      if (
+        bytes[i] === 0x50 &&
+        bytes[i + 1] === 0x4b &&
+        bytes[i + 2] === 0x05 &&
+        bytes[i + 3] === 0x06
+      ) {
+        return i;
+      }
+    }
+    return -1;
+  }
+
+  async function unzipEntries(arrayBuffer) {
+    const bytes = new Uint8Array(arrayBuffer);
+    const view = new DataView(arrayBuffer);
+    const eocdOffset = findEocdOffset(bytes);
+    if (eocdOffset < 0) throw new Error("NOT_A_ZIP");
+
+    const totalEntries = view.getUint16(eocdOffset + 10, true);
+    const cdOffset = view.getUint32(eocdOffset + 16, true);
+    const decoder = new TextDecoder("utf-8");
+    const entries = new Map();
+
+    let ptr = cdOffset;
+    for (let i = 0; i < totalEntries && ptr + 46 <= bytes.length; i += 1) {
+      if (view.getUint32(ptr, true) !== 0x02014b50) break;
+      const method = view.getUint16(ptr + 10, true);
+      const compSize = view.getUint32(ptr + 20, true);
+      const nameLen = view.getUint16(ptr + 28, true);
+      const extraLen = view.getUint16(ptr + 30, true);
+      const commentLen = view.getUint16(ptr + 32, true);
+      const localOffset = view.getUint32(ptr + 42, true);
+      const name = decoder.decode(bytes.subarray(ptr + 46, ptr + 46 + nameLen));
+      ptr += 46 + nameLen + extraLen + commentLen;
+
+      if (name.endsWith("/") || localOffset + 30 > bytes.length) continue;
+      if (view.getUint32(localOffset, true) !== 0x04034b50) continue;
+      const lfNameLen = view.getUint16(localOffset + 26, true);
+      const lfExtraLen = view.getUint16(localOffset + 28, true);
+      const dataStart = localOffset + 30 + lfNameLen + lfExtraLen;
+      if (dataStart + compSize > bytes.length) continue;
+
+      entries.set(name, {
+        method,
+        slice: bytes.subarray(dataStart, dataStart + compSize),
+      });
+    }
+    return entries;
+  }
+
+  async function readZipTextEntry(entries, entryPath) {
+    const entry = entries.get(entryPath);
+    if (!entry) return null;
+    let rawBytes = entry.slice;
+    if (entry.method === 8) {
+      if (typeof DecompressionStream === "undefined") {
+        throw new Error("NO_DEFLATE_SUPPORT");
+      }
+      const stream = new Blob([entry.slice]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+      rawBytes = new Uint8Array(await new Response(stream).arrayBuffer());
+    } else if (entry.method !== 0) {
+      return null;
+    }
+    return new TextDecoder("utf-8").decode(rawBytes);
+  }
+
+  function resolveEpubHref(baseDir, href) {
+    const cleanHref = decodeURIComponent((href || "").split("#")[0].split("?")[0]);
+    try {
+      return new URL(cleanHref, `https://epub.local/${baseDir}`).pathname.replace(/^\/+/, "");
+    } catch {
+      return cleanHref;
+    }
+  }
+
+  function extractReadableBlocksFromHtml(htmlText, fallbackTitle) {
+    const doc = new DOMParser().parseFromString(htmlText, "text/html");
+    doc.querySelectorAll("script, style, iframe, object, embed, svg, noscript").forEach((el) => el.remove());
+
+    const headingEl = doc.querySelector("h1, h2, h3, title");
+    const title = (headingEl?.textContent || "").trim() || fallbackTitle;
+    const paragraphs = [];
+    const blockNodes = doc.body
+      ? doc.body.querySelectorAll("h1, h2, h3, h4, p, li, blockquote, pre")
+      : [];
+
+    blockNodes.forEach((node) => {
+      const txt = (node.textContent || "").replace(/\s+/g, " ").trim();
+      if (txt) paragraphs.push(txt);
+    });
+
+    if (paragraphs.length === 0 && doc.body) {
+      const whole = (doc.body.textContent || "").trim();
+      whole
+        .split(/\n{2,}/)
+        .map((line) => line.trim())
+        .filter(Boolean)
+        .forEach((p) => paragraphs.push(p));
+    }
+
+    return { title, paragraphs };
+  }
+
+  async function parseEpubBuffer(arrayBuffer, fallbackTitle) {
+    const entries = await unzipEntries(arrayBuffer);
+    const containerXml = await readZipTextEntry(entries, "META-INF/container.xml");
+    if (!containerXml) throw new Error("INVALID_EPUB");
+
+    const containerDoc = new DOMParser().parseFromString(containerXml, "application/xml");
+    const rootFileEl = containerDoc.querySelector("rootfile");
+    const opfPath = rootFileEl?.getAttribute("full-path") || "";
+    const opfXml = await readZipTextEntry(entries, opfPath);
+    if (!opfXml) throw new Error("INVALID_OPF");
+
+    const opfDir = opfPath.includes("/") ? opfPath.slice(0, opfPath.lastIndexOf("/") + 1) : "";
+    const opfDoc = new DOMParser().parseFromString(opfXml, "application/xml");
+    const bookTitle = (opfDoc.querySelector("title")?.textContent || "").trim() || fallbackTitle;
+    const bookAuthor = (opfDoc.querySelector("creator")?.textContent || "").trim();
+
+    const manifest = new Map();
+    opfDoc.querySelectorAll("manifest > item").forEach((item) => {
+      const id = item.getAttribute("id");
+      const href = item.getAttribute("href");
+      const mediaType = item.getAttribute("media-type") || "";
+      if (id && href) manifest.set(id, { href, mediaType });
+    });
+
+    const chapters = [];
+    const spineItems = Array.from(opfDoc.querySelectorAll("spine > itemref")).slice(0, 180);
+    for (let idx = 0; idx < spineItems.length; idx += 1) {
+      const idref = spineItems[idx].getAttribute("idref");
+      const mItem = idref ? manifest.get(idref) : null;
+      if (!mItem) continue;
+      if (!mItem.mediaType.includes("html") && !/\.(x?html?|xml)$/i.test(mItem.href)) continue;
+
+      const resolvedPath = resolveEpubHref(opfDir, mItem.href);
+      const htmlText = await readZipTextEntry(entries, resolvedPath);
+      if (!htmlText) continue;
+
+      const parsed = extractReadableBlocksFromHtml(htmlText, `Chương ${chapters.length + 1}`);
+      if (parsed.paragraphs.length > 0) {
+        chapters.push(parsed);
+      }
+    }
+
+    if (chapters.length === 0) throw new Error("EMPTY_EPUB");
+    return { bookTitle, bookAuthor, chapters };
+  }
+
+  function renderChapterAtIndex(index) {
+    if (readerChapters.length === 0) return;
+    readerChapterIndex = Math.min(readerChapters.length - 1, Math.max(0, index));
+    const chapter = readerChapters[readerChapterIndex];
+
+    readerChapterSelect.value = String(readerChapterIndex);
+    readerPrevChBtn.disabled = readerChapterIndex <= 0;
+    readerNextChBtn.disabled = readerChapterIndex >= readerChapters.length - 1;
+
+    const wrap = document.createElement("article");
+    wrap.className = "reader-chapter";
+    const h2 = document.createElement("h2");
+    h2.textContent = chapter.title;
+    wrap.appendChild(h2);
+
+    chapter.paragraphs.forEach((pText) => {
+      const p = document.createElement("p");
+      p.textContent = pText;
+      wrap.appendChild(p);
+    });
+
+    readerBody.replaceChildren(wrap);
+    readerBody.scrollTop = 0;
+
+    const pct = Math.round(((readerChapterIndex + 1) / readerChapters.length) * 100);
+    readerProgressFill.style.width = `${pct}%`;
+
+    if (readerChapterIndex === readerChapters.length - 1 && !readerMarkedCompleteThisOpen) {
+      markCurrentBookCompleted();
+    }
+  }
+
+  readerPrevChBtn.addEventListener("click", () => renderChapterAtIndex(readerChapterIndex - 1));
+  readerNextChBtn.addEventListener("click", () => renderChapterAtIndex(readerChapterIndex + 1));
+  readerChapterSelect.addEventListener("change", () => {
+    renderChapterAtIndex(parseInt(readerChapterSelect.value, 10) || 0);
+  });
+
   // --- Web Reader Modal + Reading Stats Sync ---
+  function markCurrentBookCompleted() {
+    readerCompleteBtn.disabled = true;
+    readerCompleteBtn.textContent = "Đã hoàn thành sách này";
+    flushWebReadingStats(true);
+  }
+
   async function flushWebReadingStats(forceBookCompletion = false) {
     const uid = getActiveUid();
     const story = activeReaderStory;
@@ -613,7 +1057,7 @@
 
     if (!uid || (minutesDelta === 0 && booksDelta === 0)) {
       if (forceBookCompletion && !uid) {
-        readerSyncStatus.textContent = "Hãy gắn UID tài khoản để đồng bộ phút đọc & sách đã hoàn thành lên D1.";
+        readerSyncStatus.textContent = "Hãy gắn hồ sơ D1 để đồng bộ phút đọc & sách đã hoàn thành.";
       }
       return;
     }
@@ -633,29 +1077,36 @@
           booksDelta > 0
             ? `Đã đồng bộ +${minutesDelta} phút & +1 sách hoàn thành vào D1.`
             : `Đã đồng bộ +${minutesDelta} phút đọc vào D1.`;
-        loadUserRank();
+        loadActiveProfile();
+        loadSummaryStats();
+        if (activeTab === "rank") loadUserRank();
       }
     } catch {
       // Keep quiet if offline
     }
   }
 
-  async function openStoryReader(story) {
+  function setupReaderModalShell(story, fmtLabel, isLocalFile = false) {
     activeReaderStory = story;
+    readerChapters = [];
+    readerChapterIndex = 0;
+    readerChapterNav.classList.add("hidden");
+    readerChapterSelect.replaceChildren();
+    readerProgressFill.style.width = "0%";
+
     readerMarkedCompleteThisOpen = getCompletedStoriesSet().has(String(story.id));
     readerSessionStartMs = Date.now();
 
-    const fmt = detectFormatLabel(story.file_url);
-    readerFormatPill.textContent = fmt;
+    readerFormatPill.textContent = fmtLabel;
     readerModalTitle.textContent = story.title || "Đang mở truyện";
-    readerModalAuthor.textContent = story.author || "Chưa rõ tác giả";
+    readerModalAuthor.textContent = story.author || (isLocalFile ? "Tệp mở từ máy" : "Chưa rõ tác giả");
     readerTimerPill.textContent = "0 phút phiên này";
     readerCompleteBtn.disabled = readerMarkedCompleteThisOpen;
     readerCompleteBtn.textContent = readerMarkedCompleteThisOpen
       ? "Đã hoàn thành sách này"
       : "Hoàn thành (+1 sách)";
 
-    if (isSafeHttpUrl(story.file_url)) {
+    if (!isLocalFile && isSafeHttpUrl(story.file_url)) {
       readerDownloadFileLink.href = story.file_url.trim();
       readerDownloadFileLink.classList.remove("hidden");
     } else {
@@ -665,9 +1116,10 @@
 
     const uid = getActiveUid() || null;
     readerSyncStatus.textContent = uid
-      ? "Đang đồng bộ lượt đọc & phút đọc cho tài khoản của bạn."
-      : "Chế độ khách: gắn UID ở góc trên để tích điểm, phút đọc & sách hoàn thành.";
+      ? "Đang đồng bộ lượt đọc & phút đọc cho hồ sơ D1 của bạn."
+      : "Chế độ khách: gắn hoặc tạo hồ sơ ở góc trên để tích điểm, phút đọc & số sách.";
 
+    applyReaderAppearance();
     readerModal.classList.remove("hidden");
 
     if (readerTimerHandle) clearInterval(readerTimerHandle);
@@ -675,8 +1127,28 @@
       const mins = Math.floor((Date.now() - readerSessionStartMs) / 60000);
       readerTimerPill.textContent = `${mins} phút phiên này`;
     }, 5000);
+  }
 
-    // Record view in D1
+  function mountParsedChapters(chapters, bookTitleOverride = "", bookAuthorOverride = "") {
+    if (bookTitleOverride) readerModalTitle.textContent = bookTitleOverride;
+    if (bookAuthorOverride) readerModalAuthor.textContent = bookAuthorOverride;
+    readerChapters = chapters;
+    readerChapterSelect.replaceChildren();
+    chapters.forEach((ch, idx) => {
+      const opt = document.createElement("option");
+      opt.value = String(idx);
+      opt.textContent = `${idx + 1}. ${ch.title}`;
+      readerChapterSelect.appendChild(opt);
+    });
+    readerChapterNav.classList.remove("hidden");
+    renderChapterAtIndex(0);
+  }
+
+  async function openStoryReader(story) {
+    const fmt = detectFormatLabel(story.file_url);
+    setupReaderModalShell(story, fmt, false);
+
+    const uid = getActiveUid() || null;
     fetch("/api/stories/view", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -686,11 +1158,11 @@
         if (res.ok) {
           story.total_views = (Number(story.total_views) || 0) + 1;
           renderNewStories();
+          loadSummaryStats();
         }
       })
       .catch(() => {});
 
-    // Render story preview cleanly
     readerBody.replaceChildren();
     if (!isSafeHttpUrl(story.file_url)) {
       const msg = document.createElement("p");
@@ -709,24 +1181,37 @@
       return;
     }
 
-    if (fmt === "TXT" || fmt === "HTML") {
-      const loading = document.createElement("p");
-      loading.className = "reader-notice";
-      loading.textContent = "Đang tải nội dung văn bản…";
-      readerBody.appendChild(loading);
+    const loading = document.createElement("p");
+    loading.className = "reader-notice";
+    loading.textContent = "Đang tải nội dung truyện…";
+    readerBody.appendChild(loading);
+
+    if (fmt === "EPUB") {
+      try {
+        const res = await fetch(story.file_url.trim());
+        if (!res.ok) throw new Error("FETCH_FAILED");
+        const parsed = await parseEpubBuffer(await res.arrayBuffer(), story.title);
+        mountParsedChapters(parsed.chapters, parsed.bookTitle, parsed.bookAuthor || story.author);
+        return;
+      } catch {
+        // Fallback when remote host disallows CORS
+      }
+    }
+
+    if (fmt === "TXT" || fmt === "MD" || fmt === "HTML") {
       try {
         const res = await fetch(story.file_url.trim());
         if (!res.ok) throw new Error("FETCH_FAILED");
         const rawText = await res.text();
-        const pre = document.createElement("div");
-        pre.className = "reader-text";
         if (fmt === "HTML") {
-          const doc = new DOMParser().parseFromString(rawText, "text/html");
-          pre.textContent = (doc.body?.textContent || "").trim() || rawText;
+          const parsedHtml = extractReadableBlocksFromHtml(rawText, story.title);
+          mountParsedChapters([parsedHtml]);
         } else {
+          const pre = document.createElement("div");
+          pre.className = "reader-text";
           pre.textContent = rawText;
+          readerBody.replaceChildren(pre);
         }
-        readerBody.replaceChildren(pre);
         return;
       } catch {
         // Fallback notice below
@@ -737,29 +1222,83 @@
     fallbackBox.className = "reader-notice";
     const p1 = document.createElement("p");
     p1.textContent =
-      `Định dạng ${fmt} (hoặc tệp lưu trữ đám mây) được đọc tối ưu nhất bằng ứng dụng Thư Viện Android không cần giải nén.`;
+      `Máy chủ lưu tệp ${fmt} này không cho phép đọc trực tiếp qua CORS hoặc là định dạng chuyên dụng cho app Android.`;
     const p2 = document.createElement("p");
     p2.textContent =
-      "Bạn có thể nhấn nút 'Tải tệp gốc mở bằng App' bên dưới, hoặc dùng 'Hoàn thành (+1 sách)' khi đã đọc xong.";
+      "Bạn có thể nhấn 'Tải tệp gốc mở bằng App' để đọc trong ứng dụng Thư Viện, hoặc dùng 'Mở sách từ máy' để đọc tệp đã tải về ngay trên trình duyệt.";
     fallbackBox.append(p1, p2);
     readerBody.replaceChildren(fallbackBox);
   }
 
+  async function openLocalBookFile(file) {
+    if (!file) return;
+    const fmt = detectFormatLabel(file.name);
+    const title = file.name.replace(/\.[^.]+$/, "");
+    setupReaderModalShell({ id: `local_${file.name}_${file.size}`, title, file_url: file.name }, fmt, true);
+
+    readerBody.replaceChildren();
+    if (fmt === "PDF") {
+      if (activeBlobUrl) URL.revokeObjectURL(activeBlobUrl);
+      activeBlobUrl = URL.createObjectURL(file);
+      const iframe = document.createElement("iframe");
+      iframe.className = "reader-frame";
+      iframe.src = activeBlobUrl;
+      iframe.title = title;
+      readerBody.appendChild(iframe);
+      return;
+    }
+
+    if (fmt === "EPUB") {
+      try {
+        const parsed = await parseEpubBuffer(await file.arrayBuffer(), title);
+        mountParsedChapters(parsed.chapters, parsed.bookTitle, parsed.bookAuthor || "Tệp EPUB từ máy");
+      } catch {
+        const err = document.createElement("p");
+        err.className = "reader-notice";
+        err.textContent = "Không thể phân tích tệp EPUB này trên trình duyệt. Hãy thử mở bằng ứng dụng Android Thư Viện.";
+        readerBody.replaceChildren(err);
+      }
+      return;
+    }
+
+    const text = await file.text();
+    if (fmt === "HTML") {
+      const parsedHtml = extractReadableBlocksFromHtml(text, title);
+      mountParsedChapters([parsedHtml]);
+    } else {
+      const pre = document.createElement("div");
+      pre.className = "reader-text";
+      pre.textContent = text;
+      readerBody.replaceChildren(pre);
+    }
+  }
+
+  if (openLocalBookBtn && localBookInput) {
+    openLocalBookBtn.addEventListener("click", () => localBookInput.click());
+    localBookInput.addEventListener("change", () => {
+      const file = localBookInput.files && localBookInput.files[0];
+      if (file) openLocalBookFile(file);
+      localBookInput.value = "";
+    });
+  }
+
   readerBody.addEventListener("scroll", () => {
-    if (!activeReaderStory || readerMarkedCompleteThisOpen) return;
+    if (!activeReaderStory) return;
     const maxScroll = readerBody.scrollHeight - readerBody.clientHeight;
-    if (maxScroll > 200 && readerBody.scrollTop / maxScroll >= 0.95) {
-      readerCompleteBtn.disabled = true;
-      readerCompleteBtn.textContent = "Đã hoàn thành sách này";
-      flushWebReadingStats(true);
+    if (maxScroll > 0) {
+      const scrollRatio = readerBody.scrollTop / maxScroll;
+      if (readerChapters.length <= 1) {
+        readerProgressFill.style.width = `${Math.round(scrollRatio * 100)}%`;
+      }
+      if (!readerMarkedCompleteThisOpen && maxScroll > 200 && scrollRatio >= 0.95) {
+        if (readerChapters.length <= 1 || readerChapterIndex === readerChapters.length - 1) {
+          markCurrentBookCompleted();
+        }
+      }
     }
   });
 
-  readerCompleteBtn.addEventListener("click", () => {
-    readerCompleteBtn.disabled = true;
-    readerCompleteBtn.textContent = "Đã hoàn thành sách này";
-    flushWebReadingStats(true);
-  });
+  readerCompleteBtn.addEventListener("click", markCurrentBookCompleted);
 
   function closeStoryReader() {
     if (readerTimerHandle) {
@@ -768,6 +1307,10 @@
     }
     flushWebReadingStats(false);
     activeReaderStory = null;
+    if (activeBlobUrl) {
+      URL.revokeObjectURL(activeBlobUrl);
+      activeBlobUrl = null;
+    }
     readerModal.classList.add("hidden");
   }
 
@@ -879,7 +1422,10 @@
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ tag: activeReleaseTag }),
     })
-      .then(() => fetchApkDownloadStats())
+      .then(() => {
+        fetchApkDownloadStats();
+        loadSummaryStats();
+      })
       .catch(() => {});
   });
 
@@ -903,5 +1449,7 @@
   if (releasesPageLink) releasesPageLink.href = releasesUrl;
   if (footerRepoLink) footerRepoLink.href = repoUrl;
   updateProfileChip();
-  loadNewStories();
+  loadSummaryStats();
+  loadActiveProfile();
+  switchTab(tabFromPath(window.location.pathname), false);
 })();
