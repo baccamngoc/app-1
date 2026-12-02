@@ -8,12 +8,12 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
-import com.example.R
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
@@ -26,6 +26,18 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+
+private fun resolveDefaultWebClientId(context: Context): String? {
+  val resId =
+    context.resources.getIdentifier("default_web_client_id", "string", context.packageName)
+  if (resId == 0) return null
+  return runCatching { context.getString(resId) }.getOrNull()?.takeIf { it.isNotBlank() }
+}
+
+private fun safeFirebaseAuth(context: Context): FirebaseAuth? =
+  runCatching {
+    if (FirebaseApp.getApps(context).isNotEmpty()) Firebase.auth else null
+  }.getOrNull()
 
 fun FirebaseAuth.authStateFlow(): Flow<FirebaseUser?> = callbackFlow {
   val listener = FirebaseAuth.AuthStateListener { auth -> trySend(auth.currentUser) }
@@ -40,17 +52,21 @@ fun attemptAutoSignIn(
   onUnauthenticated: () -> Unit,
   scope: CoroutineScope,
 ) {
-  if (Firebase.auth.currentUser != null) {
+  val firebaseAuth = safeFirebaseAuth(context)
+  if (firebaseAuth == null) {
+    onUnauthenticated()
+    return
+  }
+  if (firebaseAuth.currentUser != null) {
     onAuthSuccess()
     return
   }
   val clientId =
-    try {
-      context.getString(R.string.default_web_client_id)
-    } catch (_: Exception) {
-      onUnauthenticated()
-      return
-    }
+    resolveDefaultWebClientId(context)
+      ?: run {
+        onUnauthenticated()
+        return
+      }
   val googleIdOption =
     GetGoogleIdOption.Builder()
       .setFilterByAuthorizedAccounts(true)
@@ -63,7 +79,7 @@ fun attemptAutoSignIn(
       val cred = credentialManager.getCredential(context, request).credential
       if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
         val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
-        Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
+        firebaseAuth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
         onAuthSuccess()
       } else {
         onUnauthenticated()
@@ -82,13 +98,14 @@ fun onGoogleSignInClicked(
   scope: CoroutineScope,
   onAuthCancelled: () -> Unit = {},
 ) {
-  val clientId =
-    try {
-      context.getString(R.string.default_web_client_id)
-    } catch (_: Exception) {
-      onAuthError("Thiếu cấu hình đăng nhập Google (default_web_client_id).")
-      return
-    }
+  val firebaseAuth = safeFirebaseAuth(context)
+  val clientId = resolveDefaultWebClientId(context)
+  if (firebaseAuth == null || clientId == null) {
+    onAuthError(
+      "Bản APK này chưa kèm cấu hình Firebase/Google (google-services.json). Bạn hãy chọn \"Đọc ngay không cần đăng nhập\" để sử dụng bình thường."
+    )
+    return
+  }
   val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
   val request = GetCredentialRequest.Builder().addCredentialOption(signInOption).build()
   scope.launch {
@@ -97,7 +114,7 @@ fun onGoogleSignInClicked(
       val cred = credentialManager.getCredential(activityContext, request).credential
       if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
         val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
-        Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
+        firebaseAuth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
         onAuthSuccess()
       } else {
         onAuthError("Loại thông tin xác thực Google không hợp lệ.")
@@ -125,7 +142,7 @@ fun signOutUser(
         Log.w("Auth", "Failed to clear credential state: ${e.message}")
       } finally {
         com.example.drive.DriveTokenCache.clear()
-        Firebase.auth.signOut()
+        runCatching { Firebase.auth.signOut() }
         onSignOutComplete()
       }
     }

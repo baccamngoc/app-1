@@ -97,7 +97,17 @@ jobs:
           KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
           STORE_PASS: ${{ secrets.STORE_PASSWORD }}
           KEY_PASS: ${{ secrets.KEY_PASSWORD }}
+          GOOGLE_SERVICES_B64: ${{ secrets.GOOGLE_SERVICES_JSON_B64 }}
+          GOOGLE_SERVICES_RAW: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
+          if [[ ! -f "app/google-services.json" ]]; then
+            if [[ -n "$GOOGLE_SERVICES_B64" ]]; then
+              echo "$GOOGLE_SERVICES_B64" | base64 --decode > app/google-services.json
+            elif [[ -n "$GOOGLE_SERVICES_RAW" ]]; then
+              printf '%s' "$GOOGLE_SERVICES_RAW" > app/google-services.json
+            fi
+          fi
+
           if [[ -n "${{ inputs.version_name }}" ]]; then
             VERSION_NAME="${{ inputs.version_name }}"
           elif [[ "${GITHUB_REF}" == refs/tags/v* ]]; then

@@ -41,10 +41,12 @@ import com.example.update.AppUpdateManager
 import com.example.viewmodel.LibraryViewModel
 import com.example.viewmodel.ReaderViewModel
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.flow.flowOf
 
 const val ROUTE_LIBRARY = "library"
 const val ROUTE_READER = "reader"
@@ -61,11 +63,21 @@ private const val PREFS_NAME = "mucgiay_prefs"
 private const val KEY_GUEST_MODE = "guest_mode_enabled"
 
 @Composable
-fun AppContent(auth: FirebaseAuth = Firebase.auth) {
+fun AppContent(authOverride: FirebaseAuth? = null) {
   val context = LocalContext.current
+  val auth =
+    remember(context, authOverride) {
+      authOverride
+        ?: runCatching {
+          if (FirebaseApp.getApps(context).isNotEmpty()) Firebase.auth else null
+        }.getOrNull()
+    }
   val prefs = remember(context) { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
+  val emptyUserFlow = remember { flowOf<FirebaseUser?>(null) }
   val currentUser by
-    auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
+    (auth?.authStateFlow() ?: emptyUserFlow).collectAsStateWithLifecycle(
+      initialValue = auth?.currentUser
+    )
   val user = currentUser
 
   var isGuestMode by remember { mutableStateOf(prefs.getBoolean(KEY_GUEST_MODE, false)) }
