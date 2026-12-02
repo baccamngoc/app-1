@@ -49,6 +49,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -214,6 +215,7 @@ fun GoogleDriveBrowserSheet(
   isImporting: Boolean,
   errorMessage: String?,
   onSignInForDrive: () -> Unit,
+  onLegacySignInForDrive: (() -> Unit)? = null,
   onRequestConnect: () -> Unit,
   onScopeChange: (DriveBrowseScope) -> Unit,
   onSearchQueryChange: (String) -> Unit,
@@ -329,6 +331,21 @@ fun GoogleDriveBrowserSheet(
                 Text("Đăng nhập Google để mở Drive")
               }
             }
+            if (onLegacySignInForDrive != null) {
+              TextButton(
+                onClick = onLegacySignInForDrive,
+                enabled = !isSigningInForDrive,
+                modifier =
+                  Modifier.fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("drive_legacy_sign_in_button"),
+              ) {
+                Text(
+                  text = "Đăng nhập Google (Chế độ tương thích)",
+                  color = palette.accent,
+                )
+              }
+            }
             OutlinedButton(
               onClick = onSwitchToShareLink,
               shape = RoundedCornerShape(14.dp),
@@ -429,6 +446,7 @@ fun GoogleDriveBrowserSheet(
                 selected = browseScope == scopeOption,
                 onClick = { onScopeChange(scopeOption) },
                 label = { Text(scopeOption.label) },
+                modifier = Modifier.heightIn(min = 48.dp),
               )
             }
           }
@@ -436,7 +454,7 @@ fun GoogleDriveBrowserSheet(
         }
 
         LazyRow(
-          horizontalArrangement = Arrangement.spacedBy(6.dp),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
           contentPadding = PaddingValues(vertical = 2.dp),
         ) {
           itemsIndexed(breadcrumbs) { idx, crumb ->
@@ -444,6 +462,7 @@ fun GoogleDriveBrowserSheet(
               selected = idx == breadcrumbs.lastIndex,
               onClick = { onBreadcrumbClick(idx) },
               label = { Text(crumb.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+              modifier = Modifier.heightIn(min = 48.dp),
             )
           }
         }
@@ -564,7 +583,9 @@ fun GoogleDriveBrowserSheet(
                     if (!item.isFolder) {
                       IconButton(
                         onClick = { onDownloadOfflineClick(item) },
-                        modifier = Modifier.testTag("drive_download_offline_${item.id}"),
+                        modifier =
+                          Modifier.minimumInteractiveComponentSize()
+                            .testTag("drive_download_offline_${item.id}"),
                       ) {
                         Icon(
                           imageVector = Icons.Rounded.DownloadForOffline,
@@ -635,13 +656,16 @@ fun DriveLinkImportDialog(
       Button(
         onClick = { onConfirm(urlInput.trim(), saveOffline) },
         enabled = urlInput.trim().startsWith("http", ignoreCase = true),
-        modifier = Modifier.testTag("confirm_drive_link_button"),
+        modifier = Modifier.heightIn(min = 48.dp).testTag("confirm_drive_link_button"),
       ) {
         Text(if (saveOffline) "Tải & Lưu Offline" else "Thêm & Đọc Online")
       }
     },
     dismissButton = {
-      TextButton(onClick = onDismiss) {
+      TextButton(
+        onClick = onDismiss,
+        modifier = Modifier.heightIn(min = 48.dp),
+      ) {
         Text("Hủy")
       }
     },

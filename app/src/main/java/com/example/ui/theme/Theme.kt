@@ -1,5 +1,6 @@
 package com.example.ui.theme
 
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
@@ -12,7 +13,6 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.shape.RoundedCornerShape
 import com.example.model.ReaderFontFamily
 import com.example.model.ReaderThemeMode
 
@@ -28,6 +28,9 @@ data class ReaderPalette(
   val accent: Color,
   val secondaryAccent: Color,
   val border: Color,
+  val amberFilterTint: Color,
+  val success: Color,
+  val warmGlow: Color,
 )
 
 val LocalReaderPalette = staticCompositionLocalOf {
@@ -48,6 +51,9 @@ fun ReaderThemeMode.toPalette(): ReaderPalette =
         accent = WarmPaperPrimary,
         secondaryAccent = WarmPaperSecondary,
         border = WarmPaperBorder,
+        amberFilterTint = WarmAmberFilterOverlay,
+        success = SuccessSageLight,
+        warmGlow = WarmPaperSecondary.copy(alpha = 0.14f),
       )
     ReaderThemeMode.SEPIA ->
       ReaderPalette(
@@ -61,6 +67,9 @@ fun ReaderThemeMode.toPalette(): ReaderPalette =
         accent = SepiaPrimary,
         secondaryAccent = SepiaSecondary,
         border = SepiaBorder,
+        amberFilterTint = WarmAmberFilterOverlay,
+        success = SuccessSageLight,
+        warmGlow = SepiaSecondary.copy(alpha = 0.14f),
       )
     ReaderThemeMode.NIGHT ->
       ReaderPalette(
@@ -74,6 +83,9 @@ fun ReaderThemeMode.toPalette(): ReaderPalette =
         accent = NightPrimary,
         secondaryAccent = NightSecondary,
         border = NightBorder,
+        amberFilterTint = WarmAmberFilterOverlay,
+        success = SuccessSageDark,
+        warmGlow = NightPrimary.copy(alpha = 0.12f),
       )
     ReaderThemeMode.OLED ->
       ReaderPalette(
@@ -87,6 +99,9 @@ fun ReaderThemeMode.toPalette(): ReaderPalette =
         accent = OledPrimary,
         secondaryAccent = OledSecondary,
         border = OledBorder,
+        amberFilterTint = WarmAmberFilterOverlay,
+        success = SuccessSageDark,
+        warmGlow = OledPrimary.copy(alpha = 0.10f),
       )
   }
 
@@ -141,8 +156,8 @@ private fun ReaderPalette.toMaterialColorScheme(): ColorScheme =
 
 private val AppShapes =
   Shapes(
-    small = RoundedCornerShape(10.dp),
-    medium = RoundedCornerShape(16.dp),
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(18.dp),
     large = RoundedCornerShape(24.dp),
   )
 

@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -30,6 +29,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -43,6 +43,7 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -56,11 +57,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.model.CloudBookmark
 import com.example.model.CloudReaderPreferences
 import com.example.model.ReaderFontFamily
 import com.example.model.ReaderThemeMode
 import com.example.ui.theme.LocalReaderPalette
+import com.example.ui.theme.toComposeFontFamily
 import com.example.ui.theme.toPalette
 import kotlin.math.roundToInt
 
@@ -80,6 +83,19 @@ fun ReaderSettingsSheet(
   val currentTheme = preferences.parsedThemeMode
   val currentFont = preferences.parsedFontFamily
 
+  var previewFontSize by remember(preferences.fontSizeSp) {
+    mutableStateOf(preferences.fontSizeSp.toFloat())
+  }
+  var previewLineHeight by remember(preferences.lineHeightPercent) {
+    mutableStateOf(preferences.lineHeightPercent.toFloat())
+  }
+  var previewMargin by remember(preferences.horizontalMarginDp) {
+    mutableStateOf(preferences.horizontalMarginDp.toFloat())
+  }
+  var previewWarmFilter by remember(preferences.warmFilterPercent) {
+    mutableStateOf(preferences.warmFilterPercent.toFloat())
+  }
+
   ModalBottomSheet(
     onDismissRequest = onDismiss,
     containerColor = palette.surface,
@@ -92,10 +108,54 @@ fun ReaderSettingsSheet(
       verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
       Text(
-        text = "Tùy chỉnh đọc & Chế độ ban đêm",
+        text = "Tùy chỉnh trang đọc & Ánh sáng",
         style = MaterialTheme.typography.titleLarge,
         color = palette.textPrimary,
       )
+
+      // Live Reading Preview card so users see typography/theme adjustments instantaneously
+      val warmStrength = (previewWarmFilter / 100f).coerceIn(0f, 0.45f)
+      Surface(
+        color = palette.background,
+        shape = RoundedCornerShape(18.dp),
+        modifier =
+          Modifier.fillMaxWidth()
+            .border(1.dp, palette.border, RoundedCornerShape(18.dp)),
+      ) {
+        Box(modifier = Modifier.fillMaxWidth()) {
+          Column(
+            modifier =
+              Modifier.fillMaxWidth()
+                .padding(horizontal = previewMargin.roundToInt().coerceIn(8, 40).dp, vertical = 14.dp),
+          ) {
+            Text(
+              text = "XEM TRƯỚC TRANG SÁCH",
+              style = MaterialTheme.typography.labelSmall,
+              color = palette.accent,
+              fontWeight = FontWeight.Bold,
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+              text = "Dưới ánh đèn ấm, từng dòng chữ hiện lên rõ ràng trên trang giấy dịu mắt để bạn đọc liền mạch hàng giờ.",
+              fontFamily = currentFont.toComposeFontFamily(),
+              fontSize = previewFontSize.roundToInt().coerceIn(14, 32).sp,
+              lineHeight =
+                (previewFontSize * (previewLineHeight / 100f)).coerceIn(18f, 68f).sp,
+              color = palette.textPrimary,
+              maxLines = 3,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
+          if (warmStrength > 0.01f) {
+            Box(
+              modifier =
+                Modifier.matchParentSize()
+                  .clip(RoundedCornerShape(18.dp))
+                  .background(palette.amberFilterTint.copy(alpha = warmStrength * 0.42f))
+            )
+          }
+        }
+      }
 
       // Theme swatches
       Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -106,7 +166,7 @@ fun ReaderSettingsSheet(
         )
         Row(
           modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.spacedBy(10.dp),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
           ReaderThemeMode.entries.forEach { mode ->
             val modePalette = mode.toPalette()
@@ -114,6 +174,7 @@ fun ReaderSettingsSheet(
             Column(
               modifier =
                 Modifier.weight(1f)
+                  .heightIn(min = 64.dp)
                   .clip(RoundedCornerShape(14.dp))
                   .background(modePalette.background)
                   .border(
@@ -125,6 +186,7 @@ fun ReaderSettingsSheet(
                   .padding(vertical = 10.dp, horizontal = 6.dp)
                   .testTag("theme_swatch_${mode.name}"),
               horizontalAlignment = Alignment.CenterHorizontally,
+              verticalArrangement = Arrangement.Center,
             ) {
               Box(
                 modifier = Modifier.size(22.dp).clip(CircleShape).background(modePalette.accent),
@@ -133,7 +195,7 @@ fun ReaderSettingsSheet(
                 if (selected) {
                   Icon(
                     imageVector = Icons.Rounded.Check,
-                    contentDescription = null,
+                    contentDescription = mode.displayName,
                     tint = modePalette.background,
                     modifier = Modifier.size(14.dp),
                   )
@@ -164,10 +226,24 @@ fun ReaderSettingsSheet(
           verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
           ReaderFontFamily.entries.forEach { font ->
+            val selected = font == currentFont
             FilterChip(
-              selected = font == currentFont,
+              selected = selected,
               onClick = { onSelectFont(font) },
-              label = { Text(font.displayName) },
+              label = {
+                Text(
+                  text = font.displayName,
+                  fontFamily = font.toComposeFontFamily(),
+                )
+              },
+              colors =
+                FilterChipDefaults.filterChipColors(
+                  selectedContainerColor = palette.accent,
+                  selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+                  containerColor = palette.background,
+                  labelColor = palette.textPrimary,
+                ),
+              modifier = Modifier.heightIn(min = 48.dp),
             )
           }
         }
@@ -175,34 +251,38 @@ fun ReaderSettingsSheet(
 
       SliderSettingRow(
         label = "Cỡ chữ",
-        valueText = "${preferences.fontSizeSp} sp",
-        value = preferences.fontSizeSp.toFloat(),
+        valueText = "${previewFontSize.roundToInt()} sp",
+        value = previewFontSize,
         range = 14f..32f,
-        onValueChangeFinished = { onFontSizeChange(it.roundToInt()) },
+        onValueChange = { previewFontSize = it },
+        onValueChangeFinished = { onFontSizeChange(previewFontSize.roundToInt()) },
       )
 
       SliderSettingRow(
         label = "Giãn dòng",
-        valueText = "${String.format("%.1f", preferences.lineHeightPercent / 100.0)}x",
-        value = preferences.lineHeightPercent.toFloat(),
+        valueText = "${String.format("%.1f", previewLineHeight / 100.0)}x",
+        value = previewLineHeight,
         range = 120f..220f,
-        onValueChangeFinished = { onLineHeightChange(it.roundToInt()) },
+        onValueChange = { previewLineHeight = it },
+        onValueChangeFinished = { onLineHeightChange(previewLineHeight.roundToInt()) },
       )
 
       SliderSettingRow(
         label = "Lề trang hai bên",
-        valueText = "${preferences.horizontalMarginDp} dp",
-        value = preferences.horizontalMarginDp.toFloat(),
+        valueText = "${previewMargin.roundToInt()} dp",
+        value = previewMargin,
         range = 8f..40f,
-        onValueChangeFinished = { onMarginChange(it.roundToInt()) },
+        onValueChange = { previewMargin = it },
+        onValueChangeFinished = { onMarginChange(previewMargin.roundToInt()) },
       )
 
       SliderSettingRow(
         label = "Lọc ánh sáng xanh (Vàng ấm)",
-        valueText = "${preferences.warmFilterPercent}%",
-        value = preferences.warmFilterPercent.toFloat(),
+        valueText = "${previewWarmFilter.roundToInt()}%",
+        value = previewWarmFilter,
         range = 0f..50f,
-        onValueChangeFinished = { onWarmFilterChange(it.roundToInt()) },
+        onValueChange = { previewWarmFilter = it },
+        onValueChangeFinished = { onWarmFilterChange(previewWarmFilter.roundToInt()) },
       )
 
       Spacer(modifier = Modifier.height(16.dp))
@@ -216,10 +296,10 @@ private fun SliderSettingRow(
   valueText: String,
   value: Float,
   range: ClosedFloatingPointRange<Float>,
-  onValueChangeFinished: (Float) -> Unit,
+  onValueChange: (Float) -> Unit,
+  onValueChangeFinished: () -> Unit,
 ) {
   val palette = LocalReaderPalette.current
-  var sliderPos by remember(value) { mutableStateOf(value) }
   Column {
     Row(
       modifier = Modifier.fillMaxWidth(),
@@ -234,10 +314,10 @@ private fun SliderSettingRow(
       )
     }
     Slider(
-      value = sliderPos,
-      onValueChange = { sliderPos = it },
+      value = value,
+      onValueChange = onValueChange,
       valueRange = range,
-      onValueChangeFinished = { onValueChangeFinished(sliderPos) },
+      onValueChangeFinished = onValueChangeFinished,
       colors = SliderDefaults.colors(thumbColor = palette.accent, activeTrackColor = palette.accent),
     )
   }
@@ -260,7 +340,7 @@ fun TocAndBookmarksSheet(
     onDismissRequest = onDismiss,
     containerColor = palette.surface,
   ) {
-    Column(modifier = Modifier.fillMaxWidth().heightIn(min = 320.dp, max = 540.dp)) {
+    Column(modifier = Modifier.fillMaxWidth().heightIn(min = 320.dp, max = 560.dp)) {
       TabRow(
         selectedTabIndex = selectedTab,
         containerColor = palette.surface,
@@ -269,11 +349,13 @@ fun TocAndBookmarksSheet(
         Tab(
           selected = selectedTab == 0,
           onClick = { selectedTab = 0 },
+          modifier = Modifier.heightIn(min = 48.dp),
           text = { Text("Mục lục (${unitTitles.size})") },
         )
         Tab(
           selected = selectedTab == 1,
           onClick = { selectedTab = 1 },
+          modifier = Modifier.heightIn(min = 48.dp),
           text = { Text("Dấu trang (${bookmarks.size})") },
         )
       }
@@ -285,6 +367,7 @@ fun TocAndBookmarksSheet(
             Row(
               modifier =
                 Modifier.fillMaxWidth()
+                  .heightIn(min = 52.dp)
                   .clickable {
                     onSelectUnit(index)
                     onDismiss()
@@ -299,7 +382,7 @@ fun TocAndBookmarksSheet(
                 text = "${index + 1}.",
                 style = MaterialTheme.typography.labelLarge,
                 color = if (isCurrent) palette.accent else palette.textSecondary,
-                modifier = Modifier.width(38.dp),
+                modifier = Modifier.width(40.dp),
               )
               Text(
                 text = unitTitles[index],
@@ -327,13 +410,15 @@ fun TocAndBookmarksSheet(
           }
         } else {
           LazyColumn(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-            items(bookmarks, key = { it.id }) { bm ->
+            items(bookmarks.size, key = { bookmarks[it].id }) { idx ->
+              val bm = bookmarks[idx]
               Surface(
                 color = palette.background,
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(16.dp),
                 modifier =
                   Modifier.fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 6.dp)
+                    .border(1.dp, palette.border, RoundedCornerShape(16.dp))
                     .clickable {
                       onSelectUnit(bm.unitIndex.toInt())
                       onDismiss()
@@ -375,7 +460,10 @@ fun TocAndBookmarksSheet(
                       )
                     }
                   }
-                  IconButton(onClick = { onDeleteBookmark(bm.id) }) {
+                  IconButton(
+                    onClick = { onDeleteBookmark(bm.id) },
+                    modifier = Modifier.minimumInteractiveComponentSize(),
+                  ) {
                     Icon(
                       imageVector = Icons.Rounded.DeleteOutline,
                       contentDescription = "Xóa dấu trang",
@@ -427,12 +515,18 @@ fun AddBookmarkDialog(
       }
     },
     confirmButton = {
-      Button(onClick = { onConfirm(note) }) {
+      Button(
+        onClick = { onConfirm(note) },
+        modifier = Modifier.heightIn(min = 48.dp),
+      ) {
         Text("Lưu dấu trang")
       }
     },
     dismissButton = {
-      TextButton(onClick = onDismiss) {
+      TextButton(
+        onClick = onDismiss,
+        modifier = Modifier.heightIn(min = 48.dp),
+      ) {
         Text("Hủy")
       }
     },

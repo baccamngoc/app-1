@@ -5,6 +5,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.sp
 import com.example.R
 
@@ -22,6 +23,7 @@ val AppTypography =
         fontSize = 34.sp,
         lineHeight = 42.sp,
         letterSpacing = (-0.25).sp,
+        lineBreak = LineBreak.Heading,
       ),
     headlineMedium =
       TextStyle(
@@ -29,6 +31,7 @@ val AppTypography =
         fontWeight = FontWeight.SemiBold,
         fontSize = 24.sp,
         lineHeight = 32.sp,
+        lineBreak = LineBreak.Heading,
       ),
     titleLarge =
       TextStyle(
@@ -36,6 +39,7 @@ val AppTypography =
         fontWeight = FontWeight.SemiBold,
         fontSize = 20.sp,
         lineHeight = 28.sp,
+        lineBreak = LineBreak.Heading,
       ),
     titleMedium =
       TextStyle(
@@ -43,20 +47,36 @@ val AppTypography =
         fontWeight = FontWeight.SemiBold,
         fontSize = 16.sp,
         lineHeight = 24.sp,
+        lineBreak = LineBreak.Heading,
+      ),
+    titleSmall =
+      TextStyle(
+        fontFamily = BeVietnamProFontFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+        lineBreak = LineBreak.Heading,
       ),
     bodyLarge =
       TextStyle(
         fontFamily = BeVietnamProFontFamily,
         fontWeight = FontWeight.Normal,
-        fontSize = 15.sp,
-        lineHeight = 22.sp,
+        fontSize = 16.sp,
+        lineHeight = 24.sp,
       ),
     bodyMedium =
       TextStyle(
         fontFamily = BeVietnamProFontFamily,
         fontWeight = FontWeight.Normal,
-        fontSize = 13.sp,
-        lineHeight = 19.sp,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+      ),
+    bodySmall =
+      TextStyle(
+        fontFamily = BeVietnamProFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 12.sp,
+        lineHeight = 18.sp,
       ),
     labelLarge =
       TextStyle(
@@ -69,7 +89,7 @@ val AppTypography =
       TextStyle(
         fontFamily = BeVietnamProFontFamily,
         fontWeight = FontWeight.Medium,
-        fontSize = 11.sp,
+        fontSize = 12.sp,
         lineHeight = 16.sp,
       ),
   )

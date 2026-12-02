@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Thư Viện — Tải APK Đọc Truyện Giấy Ấm cho Android</title>
+  <meta
+    name="description"
+    content="Tải ứng dụng Thư Viện (.apk) mới nhất cho Android. Đọc thẳng MOBI, AZW3, EPUB, PDF, Word, TXT và tệp nén ZIP, CBZ, 7Z, RAR; duyệt Google Drive và đồng bộ tiến độ đọc."
+  />
+  <meta name="theme-color" content="#FBF6EC" id="meta-theme-color" />
+  <link rel="icon" type="image/jpeg" href="/assets/app-icon.jpg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=Playfair+Display:wght@600;700&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="page-atmosphere" aria-hidden="true"></div>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="/" aria-label="Trang chủ Thư Viện">
+        <img
+          src="/assets/app-icon.jpg"
+          alt="Biểu tượng ứng dụng Thư Viện"
+          class="brand-icon"
+          width="44"
+          height="44"
+        />
+        <div class="brand-text">
+          <span class="brand-name">Thư Viện</span>
+          <span class="brand-sub">Đọc Truyện Giấy Ấm • Android APK</span>
+        </div>
+      </a>
+
+      <div class="header-actions">
+        <button
+          id="theme-toggle"
+          type="button"
+          class="icon-btn"
+          aria-label="Chuyển chế độ giấy ấm và ban đêm"
+          title="Đổi giao diện Sáng / Đêm"
+        >
+          <svg id="theme-icon-moon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+          </svg>
+          <svg id="theme-icon-sun" class="hidden" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4" />
+            <path d="M12 2v2M12 20v2m-7.07-15.07 1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2m-15.66 4.95-1.41 1.41m14.14-14.14-1.41 1.41" />
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container main-content">
+    <section class="hero-card" aria-labelledby="hero-title">
+      <div class="hero-copy">
+        <div class="badge-row">
+          <span class="pill pill-accent" id="version-pill">Đang kiểm tra bản mới…</span>
+          <span class="pill pill-neutral" id="repo-pill">GitHub Releases</span>
+        </div>
+
+        <h1 id="hero-title" class="hero-title">Không gian đọc truyện giấy ấm trên Android</h1>
+        <p class="hero-subtitle">
+          Mở thẳng <strong>MOBI, AZW3, EPUB, PDF, Word, TXT</strong> và đọc trực tiếp bên trong tệp nén
+          <strong>ZIP, CBZ, 7Z, RAR</strong> không cần giải nén. Hỗ trợ duyệt Google Drive, dán link chia sẻ và
+          4 chế độ nền bảo vệ mắt.
+        </p>
+
+        <div class="release-box" id="release-box" aria-live="polite">
+          <div class="release-meta-row">
+            <div class="meta-item">
+              <span class="meta-label">Tệp cài đặt</span>
+              <span class="meta-value" id="apk-filename">Đang tìm tệp .apk…</span>
+            </div>
+            <div class="meta-item">
+              <span class="meta-label">Dung lượng</span>
+              <span class="meta-value" id="apk-size">—</span>
+            </div>
+            <div class="meta-item">
+              <span class="meta-label">Phát hành</span>
+              <span class="meta-value" id="apk-date">—</span>
+            </div>
+          </div>
+
+          <p class="release-status" id="release-status">
+            Đang tự động lấy bản phát hành mới nhất từ GitHub Releases…
+          </p>
+
+          <div class="cta-group">
+            <a
+              id="download-apk-btn"
+              class="btn btn-primary"
+              href="https://github.com/baccamngoc/app-1/releases/latest"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                <polyline points="7 10 12 15 17 10" />
+                <line x1="12" y1="15" x2="12" y2="3" />
+              </svg>
+              <span id="download-btn-label">Tải APK Mới Nhất</span>
+            </a>
+
+            <button
+              id="copy-link-btn"
+              type="button"
+              class="btn btn-secondary"
+              disabled
+            >
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
+                <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
+              </svg>
+              <span id="copy-btn-label">Sao chép link tải</span>
+            </button>
+
+            <a
+              id="releases-page-link"
+              class="btn btn-ghost"
+              href="https://github.com/baccamngoc/app-1/releases"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <span>Tất cả phiên bản</span>
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M7 17 17 7" />
+                <path d="M7 7h10v10" />
+              </svg>
+            </a>
+          </div>
+        </div>
+      </div>
+
+      <div class="hero-visual">
+        <div class="bookshelf-frame">
+          <img
+            src="/assets/bookshelf-hero.jpg"
+            alt="Minh họa kệ sách giấy ấm của ứng dụng Thư Viện"
+            class="bookshelf-img"
+            width="520"
+            height="390"
+          />
+          <div class="bookshelf-caption">
+            <span class="caption-tag">Android 7.0+ (API 24+)</span>
+            <span class="caption-note">Cài đè giữ nguyên truyện &amp; dấu trang</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="notes-card hidden" id="release-notes-card" aria-labelledby="notes-heading">
+      <div class="section-head">
+        <h2 id="notes-heading">Ghi chú phát hành</h2>
+        <button id="refresh-release-btn" type="button" class="text-btn">Làm mới</button>
+      </div>
+      <div id="release-notes-body" class="notes-body"></div>
+    </section>
+
+    <section class="features-grid" aria-label="Tính năng nổi bật">
+      <article class="feature-card">
+        <div class="feature-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20" />
+          </svg>
+        </div>
+        <h3>Đọc đa định dạng &amp; file nén</h3>
+        <p>Đọc thẳng MOBI, AZW3, EPUB, PDF, DOCX, TXT, HTML và truyện tranh/sách nén ZIP, CBZ, 7Z, RAR không cần giải nén.</p>
+      </article>
+
+      <article class="feature-card">
+        <div class="feature-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z" />
+          </svg>
+        </div>
+        <h3>Google Drive &amp; Chế độ máy</h3>
+        <p>Duyệt kho Drive trong app, dán link chia sẻ trực tiếp hoặc mở file trên điện thoại ngay cả khi không đăng nhập.</p>
+      </article>
+
+      <article class="feature-card">
+        <div class="feature-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="5" />
+            <path d="M12 1v2m0 18v2M4.22 4.22l1.42 1.42m12.72 12.72 1.42 1.42M1 12h2m18 0h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42" />
+          </svg>
+        </div>
+        <h3>Tối ưu đọc lâu không mỏi mắt</h3>
+        <p>4 bảng nền Giấy ấm, Sepia, Ban đêm và OLED kèm lọc ánh sáng xanh, tùy chỉnh phông chữ và lề đọc theo thời gian thực.</p>
+      </article>
+    </section>
+
+    <section class="install-card" aria-labelledby="install-heading">
+      <h2 id="install-heading">Hướng dẫn cài đặt nhanh trên Android</h2>
+      <ol class="steps-list">
+        <li>
+          <span class="step-num">1</span>
+          <div>
+            <strong>Tải tệp APK mới nhất</strong>
+            <p>Nhấn nút <em>Tải APK Mới Nhất</em> ở trên để tải tệp <code>ThuVien-v*.apk</code> về điện thoại.</p>
+          </div>
+        </li>
+        <li>
+          <span class="step-num">2</span>
+          <div>
+            <strong>Cho phép cài từ nguồn trình duyệt</strong>
+            <p>Mở tệp vừa tải và bật <em>Cho phép từ nguồn này</em> nếu Android yêu cầu xác nhận lần đầu.</p>
+          </div>
+        </li>
+        <li>
+          <span class="step-num">3</span>
+          <div>
+            <strong>Cài đặt đè giữ nguyên dữ liệu</strong>
+            <p>Nếu đã có sẵn app Thư Viện từ cùng chữ ký phát hành, bạn có thể cài đè trực tiếp mà không mất truyện hay tiến độ đọc.</p>
+          </div>
+        </li>
+      </ol>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <span>Thư Viện Reader • Phát hành tự động qua GitHub Releases</span>
+      <span class="footer-links">
+        <a id="footer-repo-link" href="https://github.com/baccamngoc/app-1" target="_blank" rel="noopener noreferrer">Mã nguồn GitHub</a>
+      </span>
+    </div>
+  </footer>
+
+  <script src="/app.js" defer></script>
+</body>
+</html>

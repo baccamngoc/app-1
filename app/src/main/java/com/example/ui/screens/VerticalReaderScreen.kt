@@ -6,6 +6,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -61,6 +63,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -100,6 +103,7 @@ import com.example.model.ReaderThemeMode
 import com.example.model.ReaderUnit
 import com.example.reader.engine.PdfPageRenderer
 import com.example.ui.components.AddBookmarkDialog
+import com.example.ui.components.EditorialChapterDivider
 import com.example.ui.components.ReaderSettingsSheet
 import com.example.ui.components.TocAndBookmarksSheet
 import com.example.ui.components.formatBytes
@@ -149,6 +153,24 @@ fun VerticalReaderScreen(
       },
     )
 
+  val legacyDriveAuthLauncher =
+    rememberLauncherForActivityResult(
+      contract = ActivityResultContracts.StartActivityForResult(),
+      onResult = { activityResult ->
+        if (activityResult.data == null && activityResult.resultCode != Activity.RESULT_OK) {
+          scope.launch { snackbarHostState.showSnackbar("Đã hủy cấp quyền Google Drive.") }
+        } else {
+          DriveAuthHelper.extractTokenFromLegacyDriveIntent(
+            context = context,
+            data = activityResult.data,
+            scope = scope,
+            onTokenReady = viewModel::onDriveTokenAcquired,
+            onError = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
+          )
+        }
+      },
+    )
+
   LaunchedEffect(toastMessage) {
     val msg = toastMessage ?: return@LaunchedEffect
     snackbarHostState.showSnackbar(msg)
@@ -194,6 +216,7 @@ fun VerticalReaderScreen(
                 driveResolutionLauncher.launch(IntentSenderRequest.Builder(sender).build())
               },
               onError = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
+              onFallbackIntentRequired = { intent -> legacyDriveAuthLauncher.launch(intent) },
             )
           },
           onBack = onNavigateBack,
@@ -260,7 +283,7 @@ fun VerticalReaderScreen(
       Box(
         modifier =
           Modifier.fillMaxSize()
-            .background(Color(0xFFFF8F00).copy(alpha = warmStrength * 0.42f))
+            .background(palette.amberFilterTint.copy(alpha = warmStrength * 0.42f))
       )
     }
 
@@ -430,20 +453,12 @@ private fun VerticalReaderBody(
               ) {
                 Column(modifier = Modifier.widthIn(max = 700.dp).fillMaxWidth()) {
                   if (idx > 0) {
-                    Spacer(modifier = Modifier.height(22.dp))
-                    Row(
-                      modifier = Modifier.fillMaxWidth(),
-                      verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                      HorizontalDivider(modifier = Modifier.weight(1f), color = palette.border)
-                      Text(
-                        text = " ❦ ",
-                        color = palette.accent,
-                        style = MaterialTheme.typography.titleMedium,
-                      )
-                      HorizontalDivider(modifier = Modifier.weight(1f), color = palette.border)
-                    }
-                    Spacer(modifier = Modifier.height(22.dp))
+                    Spacer(modifier = Modifier.height(24.dp))
+                    EditorialChapterDivider(
+                      accent = palette.accent,
+                      border = palette.border,
+                    )
+                    Spacer(modifier = Modifier.height(24.dp))
                   }
 
                   Text(
@@ -572,7 +587,11 @@ private fun VerticalReaderBody(
     // Floating Top HUD
     AnimatedVisibility(
       visible = showHud,
-      enter = fadeIn() + slideInVertically { -it },
+      enter =
+        fadeIn() +
+          slideInVertically(
+            animationSpec = spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessMediumLow)
+          ) { -it },
       exit = fadeOut() + slideOutVertically { -it },
       modifier = Modifier.align(Alignment.TopCenter),
     ) {
@@ -581,112 +600,134 @@ private fun VerticalReaderBody(
         shadowElevation = 6.dp,
         modifier = Modifier.fillMaxWidth(),
       ) {
-        Row(
-          modifier =
-            Modifier.fillMaxWidth()
-              .statusBarsPadding()
-              .padding(horizontal = 8.dp, vertical = 6.dp),
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          IconButton(onClick = onNavigateBack, modifier = Modifier.testTag("reader_back_button")) {
-            Icon(
-              imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-              contentDescription = "Quay lại",
-              tint = palette.textPrimary,
-            )
-          }
-          Column(modifier = Modifier.weight(1f).padding(horizontal = 4.dp)) {
-            Text(
-              text = book.title,
-              style = MaterialTheme.typography.titleMedium,
-              color = palette.textPrimary,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
-            val subPrefix = if (isOfflineSaved) "Offline" else "Online"
-            Text(
-              text = "$subPrefix • $activeUnitTitle",
-              style = MaterialTheme.typography.bodyMedium,
-              color = palette.textSecondary,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
-          }
-          if (book.canFetchOnline || isSavingOffline) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+          Row(
+            modifier =
+              Modifier.fillMaxWidth()
+                .statusBarsPadding()
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+          ) {
             IconButton(
-              onClick = onSaveOffline,
-              enabled = !isOfflineSaved && !isSavingOffline,
-              modifier = Modifier.testTag("reader_download_offline_button"),
+              onClick = onNavigateBack,
+              modifier = Modifier.minimumInteractiveComponentSize().testTag("reader_back_button"),
             ) {
-              when {
-                isSavingOffline ->
-                  CircularProgressIndicator(
-                    modifier = Modifier.size(20.dp),
-                    color = palette.accent,
-                    strokeWidth = 2.dp,
-                  )
-                isOfflineSaved ->
-                  Icon(
-                    imageVector = Icons.Rounded.OfflinePin,
-                    contentDescription = "Đã lưu Offline",
-                    tint = palette.accent,
-                  )
-                else ->
-                  Icon(
-                    imageVector = Icons.Rounded.DownloadForOffline,
-                    contentDescription = "Tải về đọc Offline",
-                    tint = palette.accent,
-                  )
+              Icon(
+                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                contentDescription = "Quay lại tủ sách",
+                tint = palette.textPrimary,
+              )
+            }
+            Column(modifier = Modifier.weight(1f).padding(horizontal = 4.dp)) {
+              Text(
+                text = book.title,
+                style = MaterialTheme.typography.titleMedium,
+                color = palette.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+              val subPrefix = if (isOfflineSaved) "Offline" else "Online"
+              Text(
+                text = "$subPrefix • $activeUnitTitle",
+                style = MaterialTheme.typography.bodySmall,
+                color = palette.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+            if (book.canFetchOnline || isSavingOffline) {
+              IconButton(
+                onClick = onSaveOffline,
+                enabled = !isOfflineSaved && !isSavingOffline,
+                modifier =
+                  Modifier.minimumInteractiveComponentSize()
+                    .testTag("reader_download_offline_button"),
+              ) {
+                when {
+                  isSavingOffline ->
+                    CircularProgressIndicator(
+                      modifier = Modifier.size(20.dp),
+                      color = palette.accent,
+                      strokeWidth = 2.dp,
+                    )
+                  isOfflineSaved ->
+                    Icon(
+                      imageVector = Icons.Rounded.OfflinePin,
+                      contentDescription = "Đã lưu Offline",
+                      tint = palette.accent,
+                    )
+                  else ->
+                    Icon(
+                      imageVector = Icons.Rounded.DownloadForOffline,
+                      contentDescription = "Tải về đọc Offline",
+                      tint = palette.accent,
+                    )
+                }
               }
             }
+            IconButton(
+              onClick = onToggleNightMode,
+              modifier =
+                Modifier.minimumInteractiveComponentSize().testTag("reader_night_mode_button"),
+            ) {
+              Icon(
+                imageVector =
+                  if (preferences.parsedThemeMode.isNight) Icons.Rounded.LightMode
+                  else Icons.Rounded.DarkMode,
+                contentDescription = stringResource(id = R.string.reader_night_mode_toggle),
+                tint = palette.accent,
+              )
+            }
+            IconButton(
+              onClick = onOpenAddBookmark,
+              modifier =
+                Modifier.minimumInteractiveComponentSize().testTag("reader_bookmark_button"),
+            ) {
+              Icon(
+                imageVector = Icons.Rounded.BookmarkAdd,
+                contentDescription = stringResource(id = R.string.reader_add_bookmark),
+                tint = palette.textPrimary,
+              )
+            }
+            IconButton(
+              onClick = onOpenToc,
+              modifier = Modifier.minimumInteractiveComponentSize().testTag("reader_toc_button"),
+            ) {
+              Icon(
+                imageVector = Icons.AutoMirrored.Rounded.FormatListBulleted,
+                contentDescription = stringResource(id = R.string.reader_toc_and_bookmarks),
+                tint = palette.textPrimary,
+              )
+            }
           }
-          IconButton(
-            onClick = onToggleNightMode,
-            modifier = Modifier.testTag("reader_night_mode_button"),
-          ) {
-            Icon(
-              imageVector =
-                if (preferences.parsedThemeMode.isNight) Icons.Rounded.LightMode
-                else Icons.Rounded.DarkMode,
-              contentDescription = stringResource(id = R.string.reader_night_mode_toggle),
-              tint = palette.accent,
-            )
-          }
-          IconButton(
-            onClick = onOpenAddBookmark,
-            modifier = Modifier.testTag("reader_bookmark_button"),
-          ) {
-            Icon(
-              imageVector = Icons.Rounded.BookmarkAdd,
-              contentDescription = stringResource(id = R.string.reader_add_bookmark),
-              tint = palette.textPrimary,
-            )
-          }
-          IconButton(
-            onClick = onOpenToc,
-            modifier = Modifier.testTag("reader_toc_button"),
-          ) {
-            Icon(
-              imageVector = Icons.AutoMirrored.Rounded.FormatListBulleted,
-              contentDescription = stringResource(id = R.string.reader_toc_and_bookmarks),
-              tint = palette.textPrimary,
-            )
-          }
+          HorizontalDivider(color = palette.border.copy(alpha = 0.7f))
         }
       }
     }
 
-    // Floating Bottom HUD
+    // Floating Bottom HUD Dock
     AnimatedVisibility(
       visible = showHud,
-      enter = fadeIn() + slideInVertically { it },
+      enter =
+        fadeIn() +
+          slideInVertically(
+            animationSpec = spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessMediumLow)
+          ) { it },
       exit = fadeOut() + slideOutVertically { it },
       modifier = Modifier.align(Alignment.BottomCenter),
     ) {
       Surface(
-        color = palette.surface.copy(alpha = 0.96f),
-        shadowElevation = 8.dp,
-        modifier = Modifier.fillMaxWidth(),
+        color = palette.surface.copy(alpha = 0.97f),
+        shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
+        shadowElevation = 10.dp,
+        modifier =
+          Modifier.fillMaxWidth()
+            .border(
+              width = 1.dp,
+              color = palette.border.copy(alpha = 0.7f),
+              shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
+            ),
       ) {
         Column(
           modifier =
@@ -702,6 +743,7 @@ private fun VerticalReaderBody(
               text = "${currentUnitIndex + 1}/$totalUnits",
               style = MaterialTheme.typography.labelLarge,
               color = palette.accent,
+              fontWeight = FontWeight.SemiBold,
               modifier = Modifier.widthIn(min = 48.dp),
             )
             if (totalUnits > 1) {
@@ -728,10 +770,11 @@ private fun VerticalReaderBody(
               style = MaterialTheme.typography.labelLarge,
               color = palette.textSecondary,
             )
-            Spacer(modifier = Modifier.width(6.dp))
+            Spacer(modifier = Modifier.width(8.dp))
             IconButton(
               onClick = onOpenSettings,
-              modifier = Modifier.testTag("reader_settings_button"),
+              modifier =
+                Modifier.minimumInteractiveComponentSize().testTag("reader_settings_button"),
             ) {
               Icon(
                 imageVector = Icons.Rounded.Tune,

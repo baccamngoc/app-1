@@ -7,12 +7,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -21,6 +20,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -29,32 +29,18 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.CloudDownload
-import androidx.compose.material.icons.rounded.CloudOff
-import androidx.compose.material.icons.rounded.CloudQueue
 import androidx.compose.material.icons.rounded.DarkMode
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.DownloadForOffline
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.LightMode
-import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.OfflinePin
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
@@ -72,6 +58,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -82,11 +69,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -94,27 +80,24 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil.compose.AsyncImage
 import com.example.R
 import com.example.drive.DriveAuthHelper
-import com.example.model.BookFormat
+import com.example.drive.DriveTokenCache
 import com.example.model.CloudBook
-import com.example.model.LibraryBookUi
+import com.example.ui.auth.createLegacyGoogleSignInIntent
+import com.example.ui.auth.handleLegacyGoogleSignInResult
 import com.example.ui.auth.onGoogleSignInClicked
 import com.example.ui.auth.signOutUser
 import com.example.ui.components.AccountProfileSheet
 import com.example.ui.components.AppUpdateSheet
+import com.example.ui.components.BookShelfItemCard
+import com.example.ui.components.ContinueReadingHeroCard
 import com.example.ui.components.DriveLinkImportDialog
+import com.example.ui.components.EmptyLibraryState
 import com.example.ui.components.GoogleDriveBrowserSheet
 import com.example.ui.components.ImportSourceSheet
 import com.example.ui.components.RenameBookDialog
 import com.example.ui.components.formatBytes
-import com.example.ui.theme.FormatDocxColor
-import com.example.ui.theme.FormatEpubColor
-import com.example.ui.theme.FormatMobiColor
-import com.example.ui.theme.FormatPdfColor
-import com.example.ui.theme.FormatTxtColor
-import com.example.ui.theme.FormatZipColor
 import com.example.ui.theme.LocalReaderPalette
 import com.example.update.AppUpdateManager
 import com.example.viewmodel.AppUpdateState
@@ -122,7 +105,6 @@ import com.example.viewmodel.LibraryFilter
 import com.example.viewmodel.LibraryUiState
 import com.example.viewmodel.LibraryViewModel
 import com.google.firebase.auth.FirebaseUser
-import java.io.File
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -214,6 +196,68 @@ fun LibraryScreen(
       },
     )
 
+  val legacyDriveAuthLauncher =
+    rememberLauncherForActivityResult(
+      contract = ActivityResultContracts.StartActivityForResult(),
+      onResult = { activityResult ->
+        if (activityResult.data == null && activityResult.resultCode != Activity.RESULT_OK) {
+          viewModel.setDriveError("Đã hủy cấp quyền truy cập Google Drive.")
+        } else {
+          DriveAuthHelper.extractTokenFromLegacyDriveIntent(
+            context = context,
+            data = activityResult.data,
+            scope = scope,
+            onTokenReady = viewModel::onDriveTokenAcquired,
+            onError = viewModel::setDriveError,
+          )
+        }
+      },
+    )
+
+  val legacySignInLauncher =
+    rememberLauncherForActivityResult(
+      contract = ActivityResultContracts.StartActivityForResult(),
+      onResult = { activityResult ->
+        if (activityResult.data == null && activityResult.resultCode != Activity.RESULT_OK) {
+          isSigningIn = false
+          val msg = "Đã hủy chọn tài khoản Google."
+          if (showDriveBrowserSheet) viewModel.setDriveError(msg) else viewModel.showMessage(msg)
+        } else {
+          handleLegacyGoogleSignInResult(
+            context = context,
+            data = activityResult.data,
+            scope = scope,
+            onAuthSuccess = {
+              isSigningIn = false
+              showAccountSheet = false
+              DriveTokenCache.accessToken?.let(viewModel::onDriveTokenAcquired)
+            },
+            onAuthError = { msg ->
+              isSigningIn = false
+              if (showDriveBrowserSheet) viewModel.setDriveError(msg) else viewModel.showMessage(msg)
+            },
+            onAuthCancelled = {
+              isSigningIn = false
+              val msg = "Đã hủy chọn tài khoản Google."
+              if (showDriveBrowserSheet) viewModel.setDriveError(msg) else viewModel.showMessage(msg)
+            },
+          )
+        }
+      },
+    )
+
+  fun launchLegacyGoogleSignIn() {
+    val intent = createLegacyGoogleSignInIntent(context, requestDriveScope = true)
+    if (intent == null) {
+      isSigningIn = false
+      val msg =
+        "Bản APK này chưa kèm cấu hình Firebase/Google (google-services.json). Bạn có thể mở truyện trên máy hoặc dán link chia sẻ."
+      if (showDriveBrowserSheet) viewModel.setDriveError(msg) else viewModel.showMessage(msg)
+    } else {
+      legacySignInLauncher.launch(intent)
+    }
+  }
+
   val installPermissionLauncher =
     rememberLauncherForActivityResult(
       contract = ActivityResultContracts.StartActivityForResult(),
@@ -250,6 +294,7 @@ fun LibraryScreen(
         driveResolutionLauncher.launch(IntentSenderRequest.Builder(sender).build())
       },
       onError = viewModel::setDriveError,
+      onFallbackIntentRequired = { intent -> legacyDriveAuthLauncher.launch(intent) },
     )
   }
 
@@ -291,9 +336,15 @@ fun LibraryScreen(
     }
   }
 
-  LaunchedEffect(showDriveBrowserSheet) {
-    if (showDriveBrowserSheet && currentUser != null && driveAccessToken != null) {
-      viewModel.refreshDriveFolder()
+  LaunchedEffect(showDriveBrowserSheet, currentUser, driveAccessToken) {
+    if (showDriveBrowserSheet && currentUser != null) {
+      val cachedToken = driveAccessToken ?: DriveTokenCache.accessToken
+      if (driveAccessToken == null && cachedToken != null) {
+        viewModel.onDriveTokenAcquired(cachedToken)
+      }
+      if (cachedToken != null) {
+        viewModel.refreshDriveFolder()
+      }
     }
   }
 
@@ -345,15 +396,26 @@ fun LibraryScreen(
           credentialManager = credentialManager,
           onAuthSuccess = {
             isSigningIn = false
-            showDriveBrowserSheet = false
           },
           onAuthError = { msg ->
             isSigningIn = false
             viewModel.setDriveError(msg)
           },
           scope = scope,
-          onAuthCancelled = { isSigningIn = false },
+          onAuthCancelled = {
+            isSigningIn = false
+            viewModel.setDriveError(
+              "Không mở được hộp thoại Google nhanh. Hãy nhấn \"Đăng nhập Google (Chế độ tương thích)\" bên dưới."
+            )
+          },
+          onFallbackSignIn = { launchLegacyGoogleSignIn() },
         )
+      },
+      onLegacySignInForDrive = {
+        isSigningIn = true
+        viewModel.clearDriveAuthError()
+        onPrepareDriveAfterSignIn()
+        launchLegacyGoogleSignIn()
       },
       onRequestConnect = { requestDriveConnect() },
       onScopeChange = viewModel::setDriveBrowseScope,
@@ -467,12 +529,27 @@ fun LibraryScreen(
             viewModel.showMessage(msg)
           },
           scope = scope,
-          onAuthCancelled = { isSigningIn = false },
+          onAuthCancelled = {
+            isSigningIn = false
+            viewModel.showMessage(
+              "Không mở được hộp thoại Google nhanh. Hãy thử \"Đăng nhập Google (Chế độ tương thích)\"."
+            )
+          },
+          onFallbackSignIn = { launchLegacyGoogleSignIn() },
         )
+      },
+      onLegacySignInWithGoogle = {
+        isSigningIn = true
+        launchLegacyGoogleSignIn()
       },
       onSignOut = {
         showAccountSheet = false
-        signOutUser(credentialManager, scope, onSignOutComplete = onSignedOut)
+        signOutUser(
+          credentialManager = credentialManager,
+          scope = scope,
+          context = context,
+          onSignOutComplete = onSignedOut,
+        )
       },
       onDismiss = { showAccountSheet = false },
     )
@@ -501,10 +578,12 @@ fun LibraryScreen(
     contentWindowInsets = WindowInsets.safeDrawing,
     snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
     topBar = {
+      val allBooks = (libraryState as? LibraryUiState.Success)?.books.orEmpty()
+      val offlineCount = allBooks.count { it.hasOfflineFile }
       TopAppBar(
         colors =
           TopAppBarDefaults.topAppBarColors(
-            containerColor = palette.background,
+            containerColor = palette.background.copy(alpha = 0.96f),
             titleContentColor = palette.textPrimary,
           ),
         title = {
@@ -513,20 +592,32 @@ fun LibraryScreen(
               text = stringResource(id = R.string.library_title),
               style = MaterialTheme.typography.headlineMedium,
               color = palette.textPrimary,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
             )
+            val statusSummary =
+              buildString {
+                if (allBooks.isNotEmpty()) {
+                  append("${allBooks.size} truyện")
+                  if (offlineCount > 0) append(" • $offlineCount Offline")
+                  append(" • ")
+                }
+                append(if (currentUser == null) "Chế độ máy" else "Drive & Đám mây")
+              }
             Text(
-              text =
-                if (currentUser == null) "Đọc trên máy (Chưa đăng nhập) • Link URL"
-                else "MOBI • EPUB • ZIP • 7Z • RAR • Drive",
-              style = MaterialTheme.typography.bodyMedium,
+              text = statusSummary,
+              style = MaterialTheme.typography.bodySmall,
               color = palette.textSecondary,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
             )
           }
         },
         actions = {
           IconButton(
             onClick = { viewModel.toggleGlobalNightMode() },
-            modifier = Modifier.testTag("library_night_mode_button"),
+            modifier =
+              Modifier.minimumInteractiveComponentSize().testTag("library_night_mode_button"),
           ) {
             Icon(
               imageVector =
@@ -536,9 +627,10 @@ fun LibraryScreen(
               tint = palette.accent,
             )
           }
+          Spacer(modifier = Modifier.width(4.dp))
           IconButton(
             onClick = { showAccountSheet = true },
-            modifier = Modifier.testTag("account_button"),
+            modifier = Modifier.minimumInteractiveComponentSize().testTag("account_button"),
           ) {
             Icon(
               imageVector = Icons.Rounded.AccountCircle,
@@ -558,7 +650,7 @@ fun LibraryScreen(
         containerColor = palette.accent,
         contentColor = MaterialTheme.colorScheme.onPrimary,
         shape = RoundedCornerShape(18.dp),
-        modifier = Modifier.testTag("add_book_fab"),
+        modifier = Modifier.heightIn(min = 54.dp).testTag("add_book_fab"),
       ) {
         Icon(Icons.Rounded.Add, contentDescription = null)
         Spacer(modifier = Modifier.width(8.dp))
@@ -567,20 +659,34 @@ fun LibraryScreen(
     },
   ) { innerPadding ->
     Box(
-      modifier = Modifier.fillMaxSize().padding(innerPadding),
+      modifier =
+        Modifier.fillMaxSize()
+          .background(
+            Brush.verticalGradient(
+              colors = listOf(palette.background, palette.surface.copy(alpha = 0.45f), palette.background)
+            )
+          )
+          .background(
+            Brush.radialGradient(
+              colors = listOf(palette.warmGlow, palette.background.copy(alpha = 0f)),
+              center = Offset(300f, 120f),
+              radius = 650f,
+            )
+          )
+          .padding(innerPadding),
       contentAlignment = Alignment.TopCenter,
     ) {
-      Column(modifier = Modifier.widthIn(max = 720.dp).fillMaxSize()) {
+      Column(modifier = Modifier.widthIn(max = 880.dp).fillMaxSize()) {
         val availableUpdate = appUpdateState as? AppUpdateState.UpdateAvailable
         AnimatedVisibility(visible = availableUpdate != null && !updateBannerDismissed) {
           if (availableUpdate != null) {
             Surface(
               color = palette.surface,
-              shape = RoundedCornerShape(16.dp),
+              shape = RoundedCornerShape(18.dp),
               modifier =
                 Modifier.fillMaxWidth()
                   .padding(horizontal = 16.dp, vertical = 6.dp)
-                  .border(1.dp, palette.accent.copy(alpha = 0.5f), RoundedCornerShape(16.dp)),
+                  .border(1.dp, palette.accent.copy(alpha = 0.45f), RoundedCornerShape(18.dp)),
             ) {
               Row(
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
@@ -606,16 +712,21 @@ fun LibraryScreen(
                     color = palette.textSecondary,
                   )
                 }
+                Spacer(modifier = Modifier.width(8.dp))
                 Button(
                   onClick = { showUpdateSheet = true },
                   colors = ButtonDefaults.buttonColors(containerColor = palette.accent),
-                  shape = RoundedCornerShape(10.dp),
-                  contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                  modifier = Modifier.testTag("update_banner_button"),
+                  shape = RoundedCornerShape(12.dp),
+                  contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                  modifier = Modifier.heightIn(min = 48.dp).testTag("update_banner_button"),
                 ) {
                   Text("Cập nhật")
                 }
-                IconButton(onClick = viewModel::dismissUpdateBanner) {
+                Spacer(modifier = Modifier.width(4.dp))
+                IconButton(
+                  onClick = viewModel::dismissUpdateBanner,
+                  modifier = Modifier.minimumInteractiveComponentSize(),
+                ) {
                   Icon(Icons.Rounded.Close, contentDescription = "Đóng thông báo cập nhật")
                 }
               }
@@ -663,7 +774,7 @@ fun LibraryScreen(
           }
         }
 
-        // Search box
+        // Pill Search box
         OutlinedTextField(
           value = searchQuery,
           onValueChange = viewModel::setSearchQuery,
@@ -678,13 +789,16 @@ fun LibraryScreen(
           },
           trailingIcon = {
             if (searchQuery.isNotEmpty()) {
-              IconButton(onClick = { viewModel.setSearchQuery("") }) {
+              IconButton(
+                onClick = { viewModel.setSearchQuery("") },
+                modifier = Modifier.minimumInteractiveComponentSize(),
+              ) {
                 Icon(Icons.Rounded.Close, contentDescription = "Xóa tìm kiếm")
               }
             }
           },
           singleLine = true,
-          shape = RoundedCornerShape(16.dp),
+          shape = RoundedCornerShape(26.dp),
           colors =
             OutlinedTextFieldDefaults.colors(
               focusedContainerColor = palette.surface,
@@ -700,9 +814,9 @@ fun LibraryScreen(
               .testTag("library_search_input"),
         )
 
-        // Filter chips
+        // Filter chips (48dp minimum touch height, 8dp spacing)
         LazyRow(
-          contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+          contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
           horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
           items(LibraryFilter.entries) { filter ->
@@ -718,6 +832,7 @@ fun LibraryScreen(
                   containerColor = palette.surface,
                   labelColor = palette.textPrimary,
                 ),
+              modifier = Modifier.heightIn(min = 48.dp),
             )
           }
         }
@@ -749,9 +864,10 @@ fun LibraryScreen(
             }
           }
           is LibraryUiState.Success -> {
+            val isFiltered = searchQuery.isNotBlank() || selectedFilter != LibraryFilter.ALL
             if (state.books.isEmpty()) {
               EmptyLibraryState(
-                hasActiveFilter = searchQuery.isNotBlank() || selectedFilter != LibraryFilter.ALL,
+                hasActiveFilter = isFiltered,
                 onPickSource = {
                   relinkTargetBookId = null
                   showImportSourceSheet = true
@@ -759,486 +875,94 @@ fun LibraryScreen(
               )
             } else {
               val latestReadable = state.books.firstOrNull { it.hasLocalFile }
-              LazyColumn(
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-              ) {
-                if (latestReadable != null &&
-                  searchQuery.isBlank() &&
-                  selectedFilter == LibraryFilter.ALL
+              val openBookCard: (com.example.model.LibraryBookUi) -> Unit = { item ->
+                if (item.hasLocalFile) {
+                  onOpenBook(item.cloud.id)
+                } else {
+                  relinkTargetBookId = item.cloud.id
+                  showImportSourceSheet = true
+                }
+              }
+
+              BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                val isTwoColumn = maxWidth >= 600.dp
+                LazyColumn(
+                  contentPadding =
+                    PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
+                  verticalArrangement = Arrangement.spacedBy(12.dp),
+                  modifier = Modifier.fillMaxSize(),
                 ) {
-                  item(key = "hero_${latestReadable.cloud.id}") {
-                    ContinueReadingHeroCard(
-                      item = latestReadable,
-                      onResumeClick = { onOpenBook(latestReadable.cloud.id) },
+                  if (latestReadable != null && !isFiltered) {
+                    item(key = "hero_${latestReadable.cloud.id}") {
+                      ContinueReadingHeroCard(
+                        item = latestReadable,
+                        onResumeClick = { onOpenBook(latestReadable.cloud.id) },
+                      )
+                    }
+                  }
+
+                  item(key = "shelf_section_header") {
+                    Text(
+                      text =
+                        if (isFiltered) "KẾT QUẢ LỌC (${state.books.size})"
+                        else "KỆ SÁCH CỦA BẠN (${state.books.size})",
+                      style = MaterialTheme.typography.labelLarge,
+                      color = palette.textSecondary,
+                      fontWeight = FontWeight.SemiBold,
+                      modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
                     )
                   }
-                }
 
-                items(state.books, key = { it.cloud.id }) { item ->
-                  BookShelfItemCard(
-                    item = item,
-                    onClick = {
-                      if (item.hasLocalFile) {
-                        onOpenBook(item.cloud.id)
-                      } else {
-                        relinkTargetBookId = item.cloud.id
-                        showImportSourceSheet = true
+                  if (isTwoColumn) {
+                    val bookRows = state.books.chunked(2)
+                    items(bookRows, key = { row -> row.first().cloud.id }) { rowBooks ->
+                      Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                      ) {
+                        rowBooks.forEach { item ->
+                          BookShelfItemCard(
+                            item = item,
+                            onClick = { openBookCard(item) },
+                            onDownloadOffline = {
+                              viewModel.downloadBookForOffline(item.cloud) {
+                                showDriveBrowserSheet = true
+                              }
+                            },
+                            onRemoveOffline = { viewModel.removeOfflineCopy(item.cloud) },
+                            onToggleFavorite = { viewModel.toggleFavorite(item.cloud) },
+                            onRename = { bookToRename = item.cloud },
+                            onDelete = { viewModel.deleteBook(item.cloud) },
+                            modifier = Modifier.weight(1f),
+                          )
+                        }
+                        if (rowBooks.size == 1) {
+                          Spacer(modifier = Modifier.weight(1f))
+                        }
                       }
-                    },
-                    onDownloadOffline = {
-                      viewModel.downloadBookForOffline(item.cloud) {
-                        showDriveBrowserSheet = true
-                      }
-                    },
-                    onRemoveOffline = { viewModel.removeOfflineCopy(item.cloud) },
-                    onToggleFavorite = { viewModel.toggleFavorite(item.cloud) },
-                    onRename = { bookToRename = item.cloud },
-                    onDelete = { viewModel.deleteBook(item.cloud) },
-                  )
+                    }
+                  } else {
+                    items(state.books, key = { it.cloud.id }) { item ->
+                      BookShelfItemCard(
+                        item = item,
+                        onClick = { openBookCard(item) },
+                        onDownloadOffline = {
+                          viewModel.downloadBookForOffline(item.cloud) {
+                            showDriveBrowserSheet = true
+                          }
+                        },
+                        onRemoveOffline = { viewModel.removeOfflineCopy(item.cloud) },
+                        onToggleFavorite = { viewModel.toggleFavorite(item.cloud) },
+                        onRename = { bookToRename = item.cloud },
+                        onDelete = { viewModel.deleteBook(item.cloud) },
+                      )
+                    }
+                  }
                 }
               }
             }
           }
         }
-      }
-    }
-  }
-}
-
-@Composable
-private fun ContinueReadingHeroCard(
-  item: LibraryBookUi,
-  onResumeClick: () -> Unit,
-) {
-  val palette = LocalReaderPalette.current
-  val book = item.cloud
-  val pct = book.progressPercent.roundToInt().coerceIn(0, 100)
-
-  Surface(
-    color = palette.surface,
-    shape = RoundedCornerShape(22.dp),
-    tonalElevation = 3.dp,
-    modifier =
-      Modifier.fillMaxWidth()
-        .border(1.dp, palette.border, RoundedCornerShape(22.dp))
-        .clickable(onClick = onResumeClick),
-  ) {
-    Row(
-      modifier = Modifier.padding(18.dp),
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      BookCoverBadge(
-        title = book.title,
-        format = book.bookFormat,
-        coverPath = item.coverPath,
-        modifier = Modifier.size(width = 72.dp, height = 102.dp),
-      )
-      Spacer(modifier = Modifier.width(16.dp))
-      Column(modifier = Modifier.weight(1f)) {
-        Text(
-          text = stringResource(id = R.string.library_continue_reading).uppercase(),
-          style = MaterialTheme.typography.labelSmall,
-          color = palette.accent,
-          fontWeight = FontWeight.Bold,
-        )
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(
-          text = book.title,
-          style = MaterialTheme.typography.titleLarge,
-          color = palette.textPrimary,
-          maxLines = 2,
-          overflow = TextOverflow.Ellipsis,
-        )
-        Text(
-          text = book.author.ifBlank { "Không rõ tác giả" },
-          style = MaterialTheme.typography.bodyMedium,
-          color = palette.textSecondary,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-        )
-        Spacer(modifier = Modifier.height(10.dp))
-        LinearProgressIndicator(
-          progress = { (pct / 100f).coerceIn(0f, 1f) },
-          color = palette.accent,
-          trackColor = palette.surfaceHigh,
-          modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          val modeLabel =
-            when {
-              item.hasOfflineFile -> "Offline"
-              item.hasOnlineCache -> "Đệm nhanh"
-              else -> "Online"
-            }
-          Text(
-            text = "$modeLabel • Phần ${book.currentUnitIndex + 1}/${book.totalUnits} • $pct%",
-            style = MaterialTheme.typography.bodyMedium,
-            color = palette.textSecondary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f).padding(end = 8.dp),
-          )
-          Button(
-            onClick = onResumeClick,
-            shape = RoundedCornerShape(12.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = palette.accent),
-            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-            modifier = Modifier.testTag("resume_reading_button"),
-          ) {
-            Text(stringResource(id = R.string.library_resume_button))
-          }
-        }
-      }
-    }
-  }
-}
-
-@Composable
-private fun BookShelfItemCard(
-  item: LibraryBookUi,
-  onClick: () -> Unit,
-  onDownloadOffline: () -> Unit,
-  onRemoveOffline: () -> Unit,
-  onToggleFavorite: () -> Unit,
-  onRename: () -> Unit,
-  onDelete: () -> Unit,
-) {
-  val palette = LocalReaderPalette.current
-  val book = item.cloud
-  val pct = book.progressPercent.roundToInt().coerceIn(0, 100)
-  var menuExpanded by remember { mutableStateOf(false) }
-
-  Surface(
-    color = palette.surface,
-    shape = RoundedCornerShape(18.dp),
-    modifier =
-      Modifier.fillMaxWidth()
-        .border(1.dp, palette.border, RoundedCornerShape(18.dp))
-        .clickable(onClick = onClick)
-        .testTag("book_item_${book.id}"),
-  ) {
-    Row(
-      modifier = Modifier.padding(14.dp),
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      BookCoverBadge(
-        title = book.title,
-        format = book.bookFormat,
-        coverPath = item.coverPath,
-        modifier = Modifier.size(width = 56.dp, height = 80.dp),
-      )
-      Spacer(modifier = Modifier.width(14.dp))
-      Column(modifier = Modifier.weight(1f)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-          FormatPill(format = book.bookFormat)
-          if (book.fileSizeBytes > 0L) {
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-              text = formatBytes(book.fileSizeBytes),
-              style = MaterialTheme.typography.labelSmall,
-              color = palette.textSecondary,
-            )
-          }
-        }
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(
-          text = book.title,
-          style = MaterialTheme.typography.titleMedium,
-          color = palette.textPrimary,
-          maxLines = 2,
-          overflow = TextOverflow.Ellipsis,
-        )
-        Text(
-          text = book.author.ifBlank { book.fileName },
-          style = MaterialTheme.typography.bodyMedium,
-          color = palette.textSecondary,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-        )
-        Spacer(modifier = Modifier.height(6.dp))
-        when {
-          item.hasOfflineFile -> {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-              Icon(
-                imageVector = Icons.Rounded.OfflinePin,
-                contentDescription = null,
-                tint = palette.accent,
-                modifier = Modifier.size(15.dp),
-              )
-              Spacer(modifier = Modifier.width(4.dp))
-              Text(
-                text = "Đã lưu Offline • Phần ${book.currentUnitIndex + 1}/${book.totalUnits} • $pct%",
-                style = MaterialTheme.typography.labelSmall,
-                color = palette.accent,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-              )
-            }
-          }
-          item.hasOnlineCache -> {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-              Icon(
-                imageVector = Icons.Rounded.CloudQueue,
-                contentDescription = null,
-                tint = palette.accent,
-                modifier = Modifier.size(15.dp),
-              )
-              Spacer(modifier = Modifier.width(4.dp))
-              Text(
-                text = "Đệm nhanh Online • Phần ${book.currentUnitIndex + 1}/${book.totalUnits} • $pct%",
-                style = MaterialTheme.typography.labelSmall,
-                color = palette.accent,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-              )
-            }
-          }
-          item.cloud.canFetchOnline -> {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-              Icon(
-                imageVector = Icons.Rounded.CloudQueue,
-                contentDescription = null,
-                tint = palette.secondaryAccent,
-                modifier = Modifier.size(15.dp),
-              )
-              Spacer(modifier = Modifier.width(4.dp))
-              val onlineLabel =
-                if (book.driveFileId.isNotBlank()) "Online Drive • Chạm đọc ngay"
-                else "Online URL • Chạm đọc ngay"
-              Text(
-                text = onlineLabel,
-                style = MaterialTheme.typography.labelSmall,
-                color = palette.secondaryAccent,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-              )
-            }
-          }
-          else -> {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-              Icon(
-                imageVector = Icons.Rounded.CloudDownload,
-                contentDescription = null,
-                tint = palette.secondaryAccent,
-                modifier = Modifier.size(15.dp),
-              )
-              Spacer(modifier = Modifier.width(4.dp))
-              Text(
-                text = stringResource(id = R.string.library_missing_local),
-                style = MaterialTheme.typography.labelSmall,
-                color = palette.secondaryAccent,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-              )
-            }
-          }
-        }
-      }
-
-      Column(horizontalAlignment = Alignment.End) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-          if (!item.hasOfflineFile && book.canFetchOnline) {
-            IconButton(
-              onClick = onDownloadOffline,
-              modifier = Modifier.testTag("download_offline_${book.id}"),
-            ) {
-              Icon(
-                imageVector = Icons.Rounded.DownloadForOffline,
-                contentDescription = "Tải về đọc Offline",
-                tint = palette.accent,
-              )
-            }
-          }
-          IconButton(onClick = onToggleFavorite) {
-            Icon(
-              imageVector = if (book.favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-              contentDescription = "Yêu thích",
-              tint = if (book.favorite) palette.accent else palette.textSecondary,
-            )
-          }
-        }
-        Box {
-          IconButton(onClick = { menuExpanded = true }) {
-            Icon(
-              imageVector = Icons.Rounded.MoreVert,
-              contentDescription = "Tùy chọn truyện",
-              tint = palette.textSecondary,
-            )
-          }
-          DropdownMenu(
-            expanded = menuExpanded,
-            onDismissRequest = { menuExpanded = false },
-          ) {
-            if (!item.hasOfflineFile && book.canFetchOnline) {
-              DropdownMenuItem(
-                text = { Text("Tải về đọc Offline") },
-                leadingIcon = { Icon(Icons.Rounded.DownloadForOffline, contentDescription = null) },
-                onClick = {
-                  menuExpanded = false
-                  onDownloadOffline()
-                },
-              )
-            }
-            if (item.hasOfflineFile) {
-              DropdownMenuItem(
-                text = { Text("Xóa bản Offline (giữ trên tủ)") },
-                leadingIcon = { Icon(Icons.Rounded.CloudOff, contentDescription = null) },
-                onClick = {
-                  menuExpanded = false
-                  onRemoveOffline()
-                },
-              )
-            }
-            DropdownMenuItem(
-              text = { Text("Đổi tên / Tác giả") },
-              leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
-              onClick = {
-                menuExpanded = false
-                onRename()
-              },
-            )
-            DropdownMenuItem(
-              text = { Text("Xóa khỏi tủ sách") },
-              leadingIcon = { Icon(Icons.Rounded.DeleteOutline, contentDescription = null) },
-              onClick = {
-                menuExpanded = false
-                onDelete()
-              },
-            )
-          }
-        }
-      }
-    }
-  }
-}
-
-@Composable
-private fun BookCoverBadge(
-  title: String,
-  format: BookFormat,
-  coverPath: String?,
-  modifier: Modifier = Modifier,
-) {
-  val spineColor = formatColor(format)
-  if (!coverPath.isNullOrBlank() && File(coverPath).exists()) {
-    AsyncImage(
-      model = File(coverPath),
-      contentDescription = title,
-      contentScale = ContentScale.Crop,
-      modifier = modifier.clip(RoundedCornerShape(10.dp)),
-    )
-  } else {
-    Box(
-      modifier =
-        modifier
-          .clip(RoundedCornerShape(10.dp))
-          .background(spineColor),
-      contentAlignment = Alignment.Center,
-    ) {
-      Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.padding(6.dp),
-      ) {
-        Icon(
-          imageVector = Icons.AutoMirrored.Rounded.MenuBook,
-          contentDescription = null,
-          tint = Color.White.copy(alpha = 0.88f),
-          modifier = Modifier.size(22.dp),
-        )
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(
-          text = format.label,
-          style = MaterialTheme.typography.labelSmall,
-          color = Color.White,
-          fontWeight = FontWeight.Bold,
-        )
-      }
-    }
-  }
-}
-
-@Composable
-private fun FormatPill(format: BookFormat) {
-  val color = formatColor(format)
-  Surface(
-    color = color.copy(alpha = 0.14f),
-    shape = CircleShape,
-  ) {
-    Text(
-      text = format.label,
-      style = MaterialTheme.typography.labelSmall,
-      color = color,
-      fontWeight = FontWeight.SemiBold,
-      modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-    )
-  }
-}
-
-private fun formatColor(format: BookFormat): Color =
-  when (format) {
-    BookFormat.EPUB -> FormatEpubColor
-    BookFormat.MOBI, BookFormat.AZW3 -> FormatMobiColor
-    BookFormat.PDF -> FormatPdfColor
-    BookFormat.DOCX, BookFormat.DOC -> FormatDocxColor
-    BookFormat.ZIP, BookFormat.CBZ, BookFormat.SEVEN_Z, BookFormat.RAR -> FormatZipColor
-    BookFormat.TXT, BookFormat.HTML -> FormatTxtColor
-  }
-
-@Composable
-private fun EmptyLibraryState(
-  hasActiveFilter: Boolean,
-  onPickSource: () -> Unit,
-) {
-  val palette = LocalReaderPalette.current
-  Column(
-    modifier = Modifier.fillMaxSize().padding(horizontal = 28.dp, vertical = 20.dp),
-    horizontalAlignment = Alignment.CenterHorizontally,
-    verticalArrangement = Arrangement.Center,
-  ) {
-    Image(
-      painter = painterResource(id = R.drawable.img_empty_bookshelf),
-      contentDescription = stringResource(id = R.string.library_empty_title),
-      contentScale = ContentScale.Crop,
-      modifier =
-        Modifier.size(width = 240.dp, height = 180.dp)
-          .clip(RoundedCornerShape(22.dp))
-          .border(1.dp, palette.border, RoundedCornerShape(22.dp)),
-    )
-    Spacer(modifier = Modifier.height(20.dp))
-    Text(
-      text =
-        if (hasActiveFilter) "Không tìm thấy truyện phù hợp"
-        else stringResource(id = R.string.library_empty_title),
-      style = MaterialTheme.typography.titleLarge,
-      color = palette.textPrimary,
-      textAlign = TextAlign.Center,
-    )
-    Spacer(modifier = Modifier.height(8.dp))
-    Text(
-      text =
-        if (hasActiveFilter) "Thử từ khóa khác hoặc chọn bộ lọc Tất cả."
-        else stringResource(id = R.string.library_empty_subtitle),
-      style = MaterialTheme.typography.bodyMedium,
-      color = palette.textSecondary,
-      textAlign = TextAlign.Center,
-    )
-    if (!hasActiveFilter) {
-      Spacer(modifier = Modifier.height(20.dp))
-      Button(
-        onClick = onPickSource,
-        shape = RoundedCornerShape(14.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = palette.accent),
-        modifier = Modifier.height(48.dp).testTag("empty_import_button"),
-      ) {
-        Icon(Icons.Rounded.Add, contentDescription = null)
-        Spacer(modifier = Modifier.width(8.dp))
-        Text("Mở truyện từ Máy hoặc Drive")
       }
     }
   }

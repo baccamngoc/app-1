@@ -2,12 +2,21 @@ package com.example.ui.auth
 
 import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import android.util.Log
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import com.example.drive.DriveAuthHelper
+import com.example.drive.DriveTokenCache
+import com.google.android.gms.auth.GoogleAuthUtil
+import com.google.android.gms.auth.api.signin.GoogleSignIn
+import com.google.android.gms.auth.api.signin.GoogleSignInOptions
+import com.google.android.gms.common.api.ApiException
+import com.google.android.gms.common.api.CommonStatusCodes
+import com.google.android.gms.common.api.Scope
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -19,6 +28,7 @@ import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -97,6 +107,7 @@ fun onGoogleSignInClicked(
   onAuthError: (String) -> Unit,
   scope: CoroutineScope,
   onAuthCancelled: () -> Unit = {},
+  onFallbackSignIn: (() -> Unit)? = null,
 ) {
   val firebaseAuth = safeFirebaseAuth(context)
   val clientId = resolveDefaultWebClientId(context)
@@ -116,6 +127,8 @@ fun onGoogleSignInClicked(
         val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
         firebaseAuth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
         onAuthSuccess()
+      } else if (onFallbackSignIn != null) {
+        onFallbackSignIn()
       } else {
         onAuthError("Loại thông tin xác thực Google không hợp lệ.")
       }
@@ -123,15 +136,110 @@ fun onGoogleSignInClicked(
       Log.w("Auth", "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
       onAuthCancelled()
     } catch (e: Exception) {
-      Log.e("Auth", "Google Sign-In failed", e)
+      Log.w("Auth", "CredentialManager Google Sign-In failed, attempting legacy fallback", e)
+      if (onFallbackSignIn != null) {
+        onFallbackSignIn()
+      } else {
+        onAuthError(e.localizedMessage ?: "Đăng nhập Google thất bại.")
+      }
+    }
+  }
+}
+
+@Suppress("DEPRECATION")
+fun createLegacyGoogleSignInIntent(
+  context: Context,
+  requestDriveScope: Boolean = true,
+): Intent? {
+  val clientId = resolveDefaultWebClientId(context) ?: return null
+  val builder =
+    GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
+      .requestIdToken(clientId)
+      .requestEmail()
+  if (requestDriveScope) {
+    builder.requestScopes(Scope(DriveAuthHelper.SCOPE_DRIVE_READONLY))
+  }
+  return GoogleSignIn.getClient(context, builder.build()).signInIntent
+}
+
+@Suppress("DEPRECATION")
+fun handleLegacyGoogleSignInResult(
+  context: Context,
+  data: Intent?,
+  scope: CoroutineScope,
+  onAuthSuccess: () -> Unit,
+  onAuthError: (String) -> Unit,
+  onAuthCancelled: () -> Unit = {},
+) {
+  val firebaseAuth = safeFirebaseAuth(context)
+  if (firebaseAuth == null) {
+    onAuthError("Chưa khởi tạo cấu hình Firebase trong bản APK này.")
+    return
+  }
+  scope.launch {
+    try {
+      val task = GoogleSignIn.getSignedInAccountFromIntent(data)
+      val account = task.getResult(ApiException::class.java)
+      val idToken = account?.idToken
+      if (idToken.isNullOrBlank()) {
+        onAuthError("Không nhận được mã xác thực ID Token từ Google.")
+        return@launch
+      }
+      firebaseAuth.signInWithCredential(GoogleAuthProvider.getCredential(idToken, null)).await()
+
+      val androidAccount = account.account
+      if (
+        androidAccount != null &&
+          GoogleSignIn.hasPermissions(account, Scope(DriveAuthHelper.SCOPE_DRIVE_READONLY))
+      ) {
+        val driveToken =
+          withContext(Dispatchers.IO) {
+            runCatching {
+                GoogleAuthUtil.getToken(
+                  context.applicationContext,
+                  androidAccount,
+                  "oauth2:${DriveAuthHelper.SCOPE_DRIVE_READONLY}",
+                )
+              }
+              .getOrNull()
+          }
+        if (!driveToken.isNullOrBlank()) {
+          DriveTokenCache.accessToken = driveToken
+        }
+      }
+      onAuthSuccess()
+    } catch (e: ApiException) {
+      when (e.statusCode) {
+        12501, CommonStatusCodes.CANCELED -> {
+          Log.w("Auth", "Legacy Google Sign-In cancelled (${e.statusCode})")
+          onAuthCancelled()
+        }
+        10 -> {
+          Log.e("Auth", "Google Sign-In DEVELOPER_ERROR (10)", e)
+          onAuthError(
+            "Lỗi cấu hình SHA-1 hoặc OAuth Client Google (Mã 10). Hãy kiểm tra lại google-services.json và khóa ký APK."
+          )
+        }
+        7 -> onAuthError("Không thể kết nối mạng tới Google (Mã 7). Vui lòng kiểm tra Internet.")
+        else -> {
+          Log.e("Auth", "Legacy Google Sign-In ApiException ${e.statusCode}", e)
+          onAuthError(
+            e.localizedMessage ?: "Đăng nhập Google thất bại (Mã ${e.statusCode})."
+          )
+        }
+      }
+    } catch (e: Exception) {
+      Log.e("Auth", "Legacy Google Sign-In failed", e)
       onAuthError(e.localizedMessage ?: "Đăng nhập Google thất bại.")
     }
   }
 }
 
+@Suppress("DEPRECATION")
 fun signOutUser(
   credentialManager: CredentialManager,
   scope: CoroutineScope,
+  context: Context? = null,
   onSignOutComplete: () -> Unit = {},
 ) {
   scope.launch {
@@ -141,7 +249,20 @@ fun signOutUser(
       } catch (e: Exception) {
         Log.w("Auth", "Failed to clear credential state: ${e.message}")
       } finally {
-        com.example.drive.DriveTokenCache.clear()
+        if (context != null) {
+          val clientId = resolveDefaultWebClientId(context)
+          if (clientId != null) {
+            runCatching {
+              val gso =
+                GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
+                  .requestIdToken(clientId)
+                  .requestEmail()
+                  .build()
+              GoogleSignIn.getClient(context, gso).signOut().await()
+            }
+          }
+        }
+        DriveTokenCache.clear()
         runCatching { Firebase.auth.signOut() }
         onSignOutComplete()
       }

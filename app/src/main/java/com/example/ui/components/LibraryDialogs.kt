@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -88,12 +89,16 @@ fun RenameBookDialog(
       Button(
         onClick = { onConfirm(title, author) },
         enabled = title.trim().isNotEmpty(),
+        modifier = Modifier.heightIn(min = 48.dp),
       ) {
         Text("Lưu")
       }
     },
     dismissButton = {
-      TextButton(onClick = onDismiss) {
+      TextButton(
+        onClick = onDismiss,
+        modifier = Modifier.heightIn(min = 48.dp),
+      ) {
         Text("Hủy")
       }
     },
@@ -117,6 +122,7 @@ fun AccountProfileSheet(
   onShareApkReleases: () -> Unit,
   onShareInstalledApk: () -> Unit,
   onSignInWithGoogle: () -> Unit,
+  onLegacySignInWithGoogle: (() -> Unit)? = null,
   onSignOut: () -> Unit,
   onDismiss: () -> Unit,
 ) {
@@ -285,7 +291,7 @@ fun AccountProfileSheet(
               onClick = onClearOnlineCache,
               enabled = storageStats.onlineCacheBytes + storageStats.coversAndTempBytes > 0L,
               shape = RoundedCornerShape(12.dp),
-              modifier = Modifier.weight(1f).height(44.dp).testTag("clear_online_cache_button"),
+              modifier = Modifier.weight(1f).height(48.dp).testTag("clear_online_cache_button"),
             ) {
               Icon(Icons.Rounded.CleaningServices, contentDescription = null, modifier = Modifier.size(16.dp))
               Spacer(modifier = Modifier.width(6.dp))
@@ -295,7 +301,7 @@ fun AccountProfileSheet(
               onClick = { confirmClearOffline = true },
               enabled = storageStats.offlineBytes > 0L,
               shape = RoundedCornerShape(12.dp),
-              modifier = Modifier.weight(1f).height(44.dp).testTag("clear_all_offline_button"),
+              modifier = Modifier.weight(1f).height(48.dp).testTag("clear_all_offline_button"),
             ) {
               Icon(Icons.Rounded.DeleteSweep, contentDescription = null, modifier = Modifier.size(16.dp))
               Spacer(modifier = Modifier.width(6.dp))
@@ -356,7 +362,7 @@ fun AccountProfileSheet(
             OutlinedButton(
               onClick = onOpenAppUpdate,
               shape = RoundedCornerShape(12.dp),
-              modifier = Modifier.weight(1f).height(44.dp).testTag("check_update_button"),
+              modifier = Modifier.weight(1f).height(48.dp).testTag("check_update_button"),
             ) {
               Icon(Icons.Rounded.SystemUpdate, contentDescription = null, modifier = Modifier.size(16.dp))
               Spacer(modifier = Modifier.width(6.dp))
@@ -366,7 +372,7 @@ fun AccountProfileSheet(
               OutlinedButton(
                 onClick = onShareApkReleases,
                 shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.height(44.dp).testTag("share_apk_from_profile_button"),
+                modifier = Modifier.height(48.dp).testTag("share_apk_from_profile_button"),
               ) {
                 Icon(Icons.Rounded.Share, contentDescription = "Chia sẻ link GitHub Releases", modifier = Modifier.size(16.dp))
               }
@@ -423,6 +429,21 @@ fun AccountProfileSheet(
             Icon(Icons.AutoMirrored.Rounded.Login, contentDescription = null)
             Spacer(modifier = Modifier.width(8.dp))
             Text("Đăng nhập Google (Mở Drive & Đồng bộ)")
+          }
+        }
+        if (onLegacySignInWithGoogle != null) {
+          TextButton(
+            onClick = onLegacySignInWithGoogle,
+            enabled = !isSigningIn,
+            modifier =
+              Modifier.fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .testTag("profile_legacy_sign_in_button"),
+          ) {
+            Text(
+              text = "Đăng nhập Google (Chế độ tương thích)",
+              color = palette.accent,
+            )
           }
         }
       } else {
