@@ -423,7 +423,7 @@ private fun UpdateInfoCard(
         fontWeight = FontWeight.Bold,
       )
       Text(
-        text = "Mực Giấy v${info.versionName} (Build ${info.versionCode})",
+        text = "Thư Viện v${info.versionName} (Build ${info.versionCode})",
         style = MaterialTheme.typography.titleMedium,
         color = palette.textPrimary,
       )

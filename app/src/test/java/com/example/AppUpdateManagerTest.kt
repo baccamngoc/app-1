@@ -41,7 +41,7 @@ class AppUpdateManagerTest {
     manager.clearCachedUpdates()
 
     val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
-    val apkFile = File(updatesDir, "MucGiay-v99.apk")
+    val apkFile = File(updatesDir, "ThuVien-v99.apk")
     val bytes = "mock-apk-payload-v99".toByteArray()
     apkFile.writeBytes(bytes)
     val sha =
@@ -54,7 +54,7 @@ class AppUpdateManagerTest {
         versionCode = 99,
         versionName = "2.0.0",
         apkUrl = "https://example.com/app.apk",
-        apkFileName = "MucGiay-v2.0.0.apk",
+        apkFileName = "ThuVien-v2.0.0.apk",
         sha256 = sha,
         sizeBytes = bytes.size.toLong(),
         releaseNotes = "",
@@ -74,7 +74,7 @@ class AppUpdateManagerTest {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val manager = AppUpdateManager(context)
     val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
-    val dummyApk = File(updatesDir, "MucGiay-share-test.apk").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+    val dummyApk = File(updatesDir, "ThuVien-share-test.apk").apply { writeBytes(byteArrayOf(1, 2, 3)) }
 
     val chooser = manager.createShareApkIntent(dummyApk)
     assertEquals(android.content.Intent.ACTION_CHOOSER, chooser.action)

@@ -1,11 +1,11 @@
 <resources>
-    <string name="app_name">Mực Giấy</string>
+    <string name="app_name">Thư Viện</string>
     <string name="app_tagline">Tủ truyện giấy ấm • Đọc mọi định dạng</string>
     <string name="auth_welcome_title">Không gian đọc truyện êm mắt &amp; đồng bộ đám mây</string>
     <string name="auth_welcome_subtitle">Đọc trực tiếp MOBI, AZW3, EPUB, PDF, Word và file nén ZIP, CBZ, 7Z, RAR từ Google Drive và bộ nhớ máy. Tự động lưu tiến độ đọc và dấu trang qua tài khoản Google.</string>
     <string name="auth_sign_in_google">Đăng nhập bằng Google</string>
     <string name="auth_formats_badge">MOBI • AZW3 • EPUB • ZIP • 7Z • RAR • PDF</string>
-    <string name="library_title">Mực Giấy</string>
+    <string name="library_title">Thư Viện</string>
     <string name="library_add_book">Thêm truyện</string>
     <string name="library_search_hint">Tìm tên truyện, tác giả…</string>
     <string name="library_continue_reading">Đang đọc gần đây</string>

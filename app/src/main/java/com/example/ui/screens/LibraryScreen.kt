@@ -233,8 +233,8 @@ fun LibraryScreen(
       val shareIntent =
         Intent(Intent.ACTION_SEND).apply {
           type = "text/plain"
-          putExtra(Intent.EXTRA_SUBJECT, "Tải ứng dụng đọc truyện Mực Giấy (APK)")
-          putExtra(Intent.EXTRA_TEXT, "Tải và cập nhật ứng dụng đọc truyện Mực Giấy tại: $url")
+          putExtra(Intent.EXTRA_SUBJECT, "Tải ứng dụng đọc truyện Thư Viện (APK)")
+          putExtra(Intent.EXTRA_TEXT, "Tải và cập nhật ứng dụng đọc truyện Thư Viện tại: $url")
         }
       context.startActivity(Intent.createChooser(shareIntent, "Chia sẻ link tải APK"))
     }.onFailure {

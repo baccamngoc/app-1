@@ -182,7 +182,7 @@ fun AccountProfileSheet(
               when {
                 user == null -> "Độc giả trên máy (Chưa đăng nhập)"
                 !user.displayName.isNullOrBlank() -> user.displayName!!
-                else -> "Độc giả Mực Giấy"
+                else -> "Độc giả Thư Viện"
               },
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold,

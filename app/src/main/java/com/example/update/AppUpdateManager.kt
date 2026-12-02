@@ -95,7 +95,7 @@ class AppUpdateManager(
         Request.Builder()
           .url(apiUrl)
           .header("Accept", "application/vnd.github+json")
-          .header("User-Agent", "MucGiay-Android/${BuildConfig.VERSION_NAME}")
+          .header("User-Agent", "ThuVien-Android/${BuildConfig.VERSION_NAME}")
           .get()
           .build()
 
@@ -160,7 +160,7 @@ class AppUpdateManager(
             versionCode = derivedCode,
             versionName = cleanVer,
             apkUrl = url,
-            apkFileName = fallbackApkName.ifBlank { "MucGiay-v$cleanVer.apk" },
+            apkFileName = fallbackApkName.ifBlank { "ThuVien-v$cleanVer.apk" },
             sha256 = "",
             sizeBytes = fallbackApkSize,
             releaseNotes = releaseBody,
@@ -196,7 +196,7 @@ class AppUpdateManager(
     val request =
       Request.Builder()
         .url(url)
-        .header("User-Agent", "MucGiay-Android/${BuildConfig.VERSION_NAME}")
+        .header("User-Agent", "ThuVien-Android/${BuildConfig.VERSION_NAME}")
         .get()
         .build()
 
@@ -212,7 +212,7 @@ class AppUpdateManager(
         versionName = versionName,
         apkUrl = json.optString("apkUrl").ifBlank { fallbackApkUrl },
         apkFileName = json.optString("apkFileName").ifBlank {
-          fallbackApkName.ifBlank { "MucGiay-v$versionName.apk" }
+          fallbackApkName.ifBlank { "ThuVien-v$versionName.apk" }
         },
         sha256 = json.optString("sha256").trim().lowercase(),
         sizeBytes = json.optLong("sizeBytes", fallbackSize),
@@ -247,7 +247,7 @@ class AppUpdateManager(
       val request =
         Request.Builder()
           .url(info.apkUrl)
-          .header("User-Agent", "MucGiay-Android/${BuildConfig.VERSION_NAME}")
+          .header("User-Agent", "ThuVien-Android/${BuildConfig.VERSION_NAME}")
           .get()
           .build()
 
@@ -352,7 +352,7 @@ class AppUpdateManager(
       }
 
       updatesDir.mkdirs()
-      val targetName = "MucGiay-v${currentVersionName}-${currentVersionCode}-share.apk"
+      val targetName = "ThuVien-v${currentVersionName}-${currentVersionCode}-share.apk"
       val targetFile = File(updatesDir, targetName)
       if (targetFile.exists() && targetFile.length() == sourceFile.length()) {
         return@withContext targetFile
@@ -396,15 +396,15 @@ class AppUpdateManager(
       Intent(Intent.ACTION_SEND).apply {
         type = APK_MIME_TYPE
         putExtra(Intent.EXTRA_STREAM, contentUri)
-        putExtra(Intent.EXTRA_SUBJECT, "Mực Giấy v$currentVersionName.apk")
+        putExtra(Intent.EXTRA_SUBJECT, "Thư Viện v$currentVersionName.apk")
         putExtra(
           Intent.EXTRA_TEXT,
-          "Tệp cài đặt ứng dụng đọc truyện Mực Giấy v$currentVersionName cho Android.",
+          "Tệp cài đặt ứng dụng đọc truyện Thư Viện v$currentVersionName cho Android.",
         )
-        clipData = ClipData.newRawUri("MucGiay.apk", contentUri)
+        clipData = ClipData.newRawUri("ThuVien.apk", contentUri)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
       }
-    return Intent.createChooser(sendIntent, "Gửi tệp APK Mực Giấy").apply {
+    return Intent.createChooser(sendIntent, "Gửi tệp APK Thư Viện").apply {
       addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
   }
@@ -422,7 +422,7 @@ class AppUpdateManager(
   }
 
   private fun targetApkFileName(info: ReleaseUpdateInfo): String =
-    "MucGiay-v${info.versionCode}.apk"
+    "ThuVien-v${info.versionCode}.apk"
 
   private fun isNewerRelease(remote: ReleaseUpdateInfo): Boolean {
     if (remote.versionCode > currentVersionCode) return true

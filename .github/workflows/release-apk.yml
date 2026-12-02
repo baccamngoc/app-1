@@ -152,7 +152,7 @@ jobs:
           echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
           echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
           echo "tag_name=${TAG_NAME}" >> "$GITHUB_OUTPUT"
-          echo "apk_filename=MucGiay-v${VERSION_NAME}.apk" >> "$GITHUB_OUTPUT"
+          echo "apk_filename=ThuVien-v${VERSION_NAME}.apk" >> "$GITHUB_OUTPUT"
 
       - name: Build Release APK (with custom keystore)
         if: steps.meta.outputs.build_mode == 'release'
@@ -212,7 +212,7 @@ jobs:
             "apkUrl": "${APK_URL}",
             "sha256": "${SHA256}",
             "sizeBytes": ${SIZE_BYTES},
-            "releaseNotes": "Bản phát hành Mực Giấy v${{ steps.meta.outputs.version_name }} (Build ${{ steps.meta.outputs.version_code }}). Tải về cài đặt trực tiếp hoặc cập nhật đè không cần xóa app.",
+            "releaseNotes": "Bản phát hành Thư Viện v${{ steps.meta.outputs.version_name }} (Build ${{ steps.meta.outputs.version_code }}). Tải về cài đặt trực tiếp hoặc cập nhật đè không cần xóa app.",
             "publishedAt": "${PUBLISHED_AT}"
           }
           EOF
@@ -221,7 +221,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.tag_name }}
-          name: Mực Giấy v${{ steps.meta.outputs.version_name }}
+          name: Thư Viện v${{ steps.meta.outputs.version_name }}
           generate_release_notes: true
           fail_on_unmatched_files: true
           files: |
