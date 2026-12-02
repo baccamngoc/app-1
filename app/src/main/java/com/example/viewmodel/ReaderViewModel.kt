@@ -1,6 +1,7 @@
 package com.example.viewmodel
 
 import android.content.Context
+import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.GUEST_USER_ID
@@ -15,6 +16,9 @@ import com.example.model.CloudReaderPreferences
 import com.example.model.LoadedBookContent
 import com.example.model.ReaderFontFamily
 import com.example.model.ReaderThemeMode
+import com.example.network.ReadingStatsBody
+import com.example.network.TruyenApiClient
+import com.example.network.TruyenApiService
 import com.example.reader.engine.BookStorageManager
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
@@ -64,6 +68,7 @@ class ReaderViewModel(
   private val currentUserId: String,
   private val bookId: String,
   private val driveClient: GoogleDriveClient = GoogleDriveClient(),
+  private val apiService: TruyenApiService = TruyenApiClient.service,
 ) : ViewModel() {
 
   private val flushScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -73,6 +78,14 @@ class ReaderViewModel(
   private var latestScrollOffset: Int = 0
   private var latestProgressPercent: Double = 0.0
   private var hasPendingProgressWrite = false
+
+  private val statsPrefs by lazy {
+    appContext.getSharedPreferences(STATS_PREFS_NAME, Context.MODE_PRIVATE)
+  }
+  private val statsLock = Any()
+  private var isLifecycleResumed = false
+  private var isReadingClockActive = false
+  private var sessionStartElapsedMs: Long = 0L
 
   private val _contentState = MutableStateFlow<ReaderContentState>(ReaderContentState.Loading)
   val contentState: StateFlow<ReaderContentState> = _contentState.asStateFlow()
@@ -160,6 +173,7 @@ class ReaderViewModel(
               content = loaded,
               isOfflineSaved = isOffline,
             )
+          startReadingClockIfReady()
           return@launch
         }
 
@@ -259,6 +273,7 @@ class ReaderViewModel(
       repository.relinkBookMetadata(currentUserId, book.id, meta)
       val updatedBook =
         book.copy(
+          format = meta.format.name,
           fileName = meta.fileName,
           fileSizeBytes = meta.fileSizeBytes,
           totalUnits = meta.totalUnits.toLong(),
@@ -276,6 +291,7 @@ class ReaderViewModel(
           content = loaded,
           isOfflineSaved = false,
         )
+      startReadingClockIfReady()
     } finally {
       payload.stagedFile.delete()
     }
@@ -363,6 +379,9 @@ class ReaderViewModel(
     _currentUnitIndex.value = safeIndex
     _progressPercent.value = percent
     hasPendingProgressWrite = true
+    if (percent >= COMPLETION_THRESHOLD_PERCENT && _contentState.value is ReaderContentState.Ready) {
+      markBookCompletedIfNew()
+    }
 
     progressSyncJob?.cancel()
     progressSyncJob =
@@ -372,8 +391,72 @@ class ReaderViewModel(
       }
   }
 
+  fun onReadingSessionResumed() {
+    isLifecycleResumed = true
+    startReadingClockIfReady()
+  }
+
+  fun onReadingSessionPaused() {
+    isLifecycleResumed = false
+    captureElapsedReadingTime()
+  }
+
+  private fun startReadingClockIfReady() {
+    if (!isLifecycleResumed || _contentState.value !is ReaderContentState.Ready) return
+    synchronized(statsLock) {
+      if (!isReadingClockActive) {
+        isReadingClockActive = true
+        sessionStartElapsedMs = SystemClock.elapsedRealtime()
+      }
+    }
+  }
+
+  private fun captureElapsedReadingTime() {
+    val nowMs = SystemClock.elapsedRealtime()
+    synchronized(statsLock) {
+      if (!isReadingClockActive) return
+      isReadingClockActive = false
+      val elapsedSec = ((nowMs - sessionStartElapsedMs) / 1000L).coerceIn(0L, MAX_SESSION_SECONDS)
+      sessionStartElapsedMs = 0L
+      if (elapsedSec <= 0L) return
+
+      val remKey = "remainder_sec_$currentUserId"
+      val pendingMinKey = "pending_minutes_$currentUserId"
+      val prevRemainder = statsPrefs.getLong(remKey, 0L).coerceAtLeast(0L)
+      val totalSec = prevRemainder + elapsedSec
+      val wholeMinutes = (totalSec / 60L).toInt()
+      val nextRemainder = totalSec % 60L
+      val prevPendingMin = statsPrefs.getInt(pendingMinKey, 0).coerceAtLeast(0)
+      statsPrefs.edit()
+        .putLong(remKey, nextRemainder)
+        .putInt(pendingMinKey, prevPendingMin + wholeMinutes)
+        .apply()
+    }
+  }
+
+  private fun currentBookStableKey(): String =
+    latestBook?.fileHash?.takeIf { it.isNotBlank() } ?: bookId
+
+  private fun markBookCompletedIfNew() {
+    val stableKey = currentBookStableKey()
+    synchronized(statsLock) {
+      val completedKey = "completed_books_$currentUserId"
+      val pendingBooksKey = "pending_books_$currentUserId"
+      val completedSet = HashSet(statsPrefs.getStringSet(completedKey, emptySet()) ?: emptySet())
+      if (completedSet.add(stableKey)) {
+        val prevPending = statsPrefs.getInt(pendingBooksKey, 0).coerceAtLeast(0)
+        statsPrefs.edit()
+          .putStringSet(completedKey, completedSet)
+          .putInt(pendingBooksKey, prevPending + 1)
+          .putString("last_completed_book_$currentUserId", stableKey)
+          .apply()
+      }
+    }
+  }
+
   fun flushProgressNow() {
-    if (!hasPendingProgressWrite) return
+    captureElapsedReadingTime()
+    val shouldFlushProgress = hasPendingProgressWrite
     val totalUnits =
       when (val state = _contentState.value) {
         is ReaderContentState.Ready ->
@@ -384,7 +467,70 @@ class ReaderViewModel(
           }
         else -> latestBook?.totalUnits ?: 1L
       }
-    flushScope.launch { persistProgress(totalUnits.coerceAtLeast(1L)) }
+    flushScope.launch {
+      if (shouldFlushProgress) {
+        persistProgress(totalUnits.coerceAtLeast(1L))
+      }
+      flushPendingReadingStats()
+    }
+  }
+
+  private suspend fun flushPendingReadingStats() {
+    if (currentUserId == GUEST_USER_ID || currentUserId.isBlank()) return
+
+    var minutesToSend = 0
+    var booksToSend = 0
+    var bookKey: String? = null
+    val pendingMinKey = "pending_minutes_$currentUserId"
+    val pendingBooksKey = "pending_books_$currentUserId"
+    val lastBookKeyPref = "last_completed_book_$currentUserId"
+
+    synchronized(statsLock) {
+      minutesToSend = statsPrefs.getInt(pendingMinKey, 0).coerceIn(0, 1440)
+      booksToSend = statsPrefs.getInt(pendingBooksKey, 0).coerceIn(0, 5)
+      if (minutesToSend == 0 && booksToSend == 0) return
+      bookKey = statsPrefs.getString(lastBookKeyPref, null)
+
+      val remainingMin = (statsPrefs.getInt(pendingMinKey, 0) - minutesToSend).coerceAtLeast(0)
+      val remainingBooks = (statsPrefs.getInt(pendingBooksKey, 0) - booksToSend).coerceAtLeast(0)
+      statsPrefs.edit()
+        .putInt(pendingMinKey, remainingMin)
+        .putInt(pendingBooksKey, remainingBooks)
+        .apply()
+    }
+
+    try {
+      apiService.recordReadingStats(
+        ReadingStatsBody(
+          uid = currentUserId,
+          read_minutes_delta = minutesToSend,
+          books_read_delta = booksToSend,
+          book_key = bookKey,
+        )
+      )
+    } catch (e: CancellationException) {
+      restorePendingStats(minutesToSend, booksToSend, pendingMinKey, pendingBooksKey)
+      throw e
+    } catch (_: Exception) {
+      // Restore deltas for retry on next flush when offline or transient failure
+      restorePendingStats(minutesToSend, booksToSend, pendingMinKey, pendingBooksKey)
+    }
+  }
+
+  private fun restorePendingStats(
+    minutes: Int,
+    books: Int,
+    pendingMinKey: String,
+    pendingBooksKey: String,
+  ) {
+    synchronized(statsLock) {
+      val curMin = statsPrefs.getInt(pendingMinKey, 0).coerceAtLeast(0)
+      val curBooks = statsPrefs.getInt(pendingBooksKey, 0).coerceAtLeast(0)
+      statsPrefs.edit()
+        .putInt(pendingMinKey, curMin + minutes)
+        .putInt(pendingBooksKey, curBooks + books)
+        .apply()
+    }
   }
 
   private suspend fun persistProgress(totalUnits: Long) {
@@ -473,6 +619,13 @@ class ReaderViewModel(
 
   override fun onCleared() {
     super.onCleared()
+    onReadingSessionPaused()
     flushProgressNow()
+  }
+
+  private companion object {
+    const val STATS_PREFS_NAME = "mucgiay_reading_stats"
+    const val COMPLETION_THRESHOLD_PERCENT = 95.0
+    const val MAX_SESSION_SECONDS = 86400L
   }
 }

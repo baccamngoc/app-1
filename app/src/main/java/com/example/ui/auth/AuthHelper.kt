@@ -11,6 +11,8 @@ import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import com.example.drive.DriveAuthHelper
 import com.example.drive.DriveTokenCache
+import com.example.network.SyncUserBody
+import com.example.network.TruyenApiClient
 import com.google.android.gms.auth.GoogleAuthUtil
 import com.google.android.gms.auth.api.signin.GoogleSignIn
 import com.google.android.gms.auth.api.signin.GoogleSignInOptions
@@ -55,6 +57,33 @@ fun FirebaseAuth.authStateFlow(): Flow<FirebaseUser?> = callbackFlow {
   awaitClose { removeAuthStateListener(listener) }
 }
 
+@Volatile
+private var syncedUidInSession: String? = null
+
+fun syncFirebaseUserToTruyenApi(user: FirebaseUser?, scope: CoroutineScope) {
+  val current = user ?: return
+  val uid = current.uid.trim()
+  val email = current.email.orEmpty().trim()
+  if (uid.isBlank() || email.isBlank()) return
+  if (syncedUidInSession == uid) return
+  syncedUidInSession = uid
+  scope.launch(Dispatchers.IO) {
+    runCatching {
+      TruyenApiClient.service.syncGoogleUser(
+        SyncUserBody(
+          uid = uid,
+          email = email,
+          display_name = current.displayName,
+          avatar_url = current.photoUrl?.toString(),
+        )
+      )
+    }.onFailure { err ->
+      syncedUidInSession = null
+      Log.w("TruyenApi", "syncGoogleUser failed: ${err.message}")
+    }
+  }
+}
+
 fun attemptAutoSignIn(
   context: Context,
   credentialManager: CredentialManager,
@@ -68,6 +97,7 @@ fun attemptAutoSignIn(
     return
   }
   if (firebaseAuth.currentUser != null) {
+    syncFirebaseUserToTruyenApi(firebaseAuth.currentUser, scope)
     onAuthSuccess()
     return
   }
@@ -90,6 +120,7 @@ fun attemptAutoSignIn(
       if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
         val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
         firebaseAuth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
+        syncFirebaseUserToTruyenApi(firebaseAuth.currentUser, scope)
         onAuthSuccess()
       } else {
         onUnauthenticated()
@@ -126,6 +157,7 @@ fun onGoogleSignInClicked(
       if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
         val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
         firebaseAuth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
+        syncFirebaseUserToTruyenApi(firebaseAuth.currentUser, scope)
         onAuthSuccess()
       } else if (onFallbackSignIn != null) {
         onFallbackSignIn()
@@ -207,6 +239,7 @@ fun handleLegacyGoogleSignInResult(
           DriveTokenCache.accessToken = driveToken
         }
       }
+      syncFirebaseUserToTruyenApi(firebaseAuth.currentUser, scope)
       onAuthSuccess()
     } catch (e: ApiException) {
       when (e.statusCode) {
@@ -262,6 +295,7 @@ fun signOutUser(
             }
           }
         }
+        syncedUidInSession = null
         DriveTokenCache.clear()
         runCatching { Firebase.auth.signOut() }
         onSignOutComplete()

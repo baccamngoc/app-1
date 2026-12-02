@@ -251,6 +251,7 @@ class CloudLibraryRepository(
   override suspend fun upsertOnlineBook(
     userId: String,
     title: String,
+    author: String,
     format: BookFormat,
     fileName: String,
     fileHash: String,
@@ -267,33 +268,36 @@ class CloudLibraryRepository(
       val docRef = db.collection("users").document(uid).collection("books").document(bookId)
       val existingSnapshot = docRef.get().await()
       val safeTitle = title.trim().take(200).ifBlank { "Truyện trực tuyến" }
+      val safeAuthor = author.trim().take(120)
       val safeFileName = fileName.trim().take(255).ifBlank { "online_book" }
       val safeFileHash = fileHash.trim().take(128)
       val safeDriveId = driveFileId.trim().take(128)
       val safeSourceUrl = sourceUrl.trim().take(1024)
 
       if (existingSnapshot.exists()) {
-        docRef
-          .update(
-            mapOf(
-              "fileName" to safeFileName,
-              "fileHash" to safeFileHash,
-              "fileSizeBytes" to fileSizeBytes.coerceAtLeast(0L),
-              "sourceType" to sourceType.name,
-              "driveFileId" to safeDriveId,
-              "sourceUrl" to safeSourceUrl,
-              "googleDoc" to googleDoc,
-              "updatedAt" to FieldValue.serverTimestamp(),
-            )
+        val updates =
+          mutableMapOf<String, Any>(
+            "fileName" to safeFileName,
+            "fileHash" to safeFileHash,
+            "fileSizeBytes" to fileSizeBytes.coerceAtLeast(0L),
+            "sourceType" to sourceType.name,
+            "driveFileId" to safeDriveId,
+            "sourceUrl" to safeSourceUrl,
+            "googleDoc" to googleDoc,
+            "lastReadAt" to FieldValue.serverTimestamp(),
+            "updatedAt" to FieldValue.serverTimestamp(),
           )
-          .await()
+        if (safeAuthor.isNotBlank() && existingSnapshot.getString("author").isNullOrBlank()) {
+          updates["author"] = safeAuthor
+        }
+        docRef.update(updates).await()
       } else {
         docRef
           .set(
             mapOf(
               "userId" to uid,
               "title" to safeTitle,
-              "author" to "",
+              "author" to safeAuthor,
               "format" to format.name,
               "fileName" to safeFileName,
               "fileHash" to safeFileHash,

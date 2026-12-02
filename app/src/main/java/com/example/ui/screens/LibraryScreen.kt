@@ -3,10 +3,12 @@ package com.example.ui.screens
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -31,10 +33,16 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoStories
+import androidx.compose.material.icons.outlined.Bookmarks
+import androidx.compose.material.icons.outlined.EmojiEvents
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoStories
+import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SystemUpdate
@@ -49,6 +57,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
@@ -96,12 +110,15 @@ import com.example.ui.components.DriveLinkImportDialog
 import com.example.ui.components.EmptyLibraryState
 import com.example.ui.components.GoogleDriveBrowserSheet
 import com.example.ui.components.ImportSourceSheet
+import com.example.ui.components.NewStoriesTabContent
+import com.example.ui.components.RankLeaderboardTabContent
 import com.example.ui.components.RenameBookDialog
 import com.example.ui.components.formatBytes
 import com.example.ui.theme.LocalReaderPalette
 import com.example.update.AppUpdateManager
 import com.example.viewmodel.AppUpdateState
 import com.example.viewmodel.LibraryFilter
+import com.example.viewmodel.LibraryTab
 import com.example.viewmodel.LibraryUiState
 import com.example.viewmodel.LibraryViewModel
 import com.google.firebase.auth.FirebaseUser
@@ -146,7 +163,14 @@ fun LibraryScreen(
   val isLoadingDrive by viewModel.isLoadingDrive.collectAsStateWithLifecycle()
   val driveError by viewModel.driveError.collectAsStateWithLifecycle()
 
+  val newStoriesState by viewModel.newStoriesState.collectAsStateWithLifecycle()
+  val storyRankPeriod by viewModel.storyRankPeriod.collectAsStateWithLifecycle()
+  val storyRankState by viewModel.storyRankState.collectAsStateWithLifecycle()
+  val userRankState by viewModel.userRankState.collectAsStateWithLifecycle()
+  val openingOnlineStoryId by viewModel.openingOnlineStoryId.collectAsStateWithLifecycle()
+
   val snackbarHostState = remember { SnackbarHostState() }
+  var selectedTab by remember { mutableStateOf(LibraryTab.BOOKSHELF) }
   var showAccountSheet by remember { mutableStateOf(false) }
   var showUpdateSheet by remember { mutableStateOf(false) }
   var showImportSourceSheet by remember { mutableStateOf(false) }
@@ -155,6 +179,18 @@ fun LibraryScreen(
   var isSigningIn by remember { mutableStateOf(false) }
   var bookToRename by remember { mutableStateOf<CloudBook?>(null) }
   var relinkTargetBookId by remember { mutableStateOf<String?>(null) }
+
+  BackHandler(enabled = selectedTab != LibraryTab.BOOKSHELF) {
+    selectedTab = LibraryTab.BOOKSHELF
+  }
+
+  LaunchedEffect(selectedTab) {
+    when (selectedTab) {
+      LibraryTab.NEW_STORIES -> viewModel.ensureNewStoriesLoaded()
+      LibraryTab.RANK -> viewModel.ensureRankTabLoaded()
+      LibraryTab.BOOKSHELF -> Unit
+    }
+  }
 
   // Android Storage Access Framework picker: surfaces Device Storage & Google Drive provider
   val multiDocPicker =
@@ -573,110 +609,235 @@ fun LibraryScreen(
     )
   }
 
-  Scaffold(
-    containerColor = palette.background,
-    contentWindowInsets = WindowInsets.safeDrawing,
-    snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-    topBar = {
-      val allBooks = (libraryState as? LibraryUiState.Success)?.books.orEmpty()
-      val offlineCount = allBooks.count { it.hasOfflineFile }
-      TopAppBar(
-        colors =
-          TopAppBarDefaults.topAppBarColors(
-            containerColor = palette.background.copy(alpha = 0.96f),
-            titleContentColor = palette.textPrimary,
-          ),
-        title = {
-          Column {
-            Text(
-              text = stringResource(id = R.string.library_title),
-              style = MaterialTheme.typography.headlineMedium,
-              color = palette.textPrimary,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
-            val statusSummary =
-              buildString {
-                if (allBooks.isNotEmpty()) {
-                  append("${allBooks.size} truyện")
-                  if (offlineCount > 0) append(" • $offlineCount Offline")
-                  append(" • ")
+  BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+    val useNavigationRail = maxWidth >= 600.dp
+
+    Scaffold(
+      containerColor = palette.background,
+      contentWindowInsets = WindowInsets.safeDrawing,
+      snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+      topBar = {
+        val allBooks = (libraryState as? LibraryUiState.Success)?.books.orEmpty()
+        val offlineCount = allBooks.count { it.hasOfflineFile }
+        TopAppBar(
+          colors =
+            TopAppBarDefaults.topAppBarColors(
+              containerColor = palette.background.copy(alpha = 0.96f),
+              titleContentColor = palette.textPrimary,
+            ),
+          title = {
+            Column {
+              val headerTitle =
+                when (selectedTab) {
+                  LibraryTab.BOOKSHELF -> stringResource(id = R.string.library_title)
+                  LibraryTab.NEW_STORIES -> stringResource(id = R.string.tab_new_stories)
+                  LibraryTab.RANK -> stringResource(id = R.string.tab_leaderboard)
                 }
-                append(if (currentUser == null) "Chế độ máy" else "Drive & Đám mây")
-              }
-            Text(
-              text = statusSummary,
-              style = MaterialTheme.typography.bodySmall,
-              color = palette.textSecondary,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
-          }
-        },
-        actions = {
-          IconButton(
-            onClick = { viewModel.toggleGlobalNightMode() },
-            modifier =
-              Modifier.minimumInteractiveComponentSize().testTag("library_night_mode_button"),
+              Text(
+                text = headerTitle,
+                style = MaterialTheme.typography.headlineMedium,
+                color = palette.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+              val statusSummary =
+                when (selectedTab) {
+                  LibraryTab.BOOKSHELF ->
+                    buildString {
+                      if (allBooks.isNotEmpty()) {
+                        append("${allBooks.size} truyện")
+                        if (offlineCount > 0) append(" • $offlineCount Offline")
+                        append(" • ")
+                      }
+                      append(if (currentUser == null) "Chế độ máy" else "Drive & Đám mây")
+                    }
+                  LibraryTab.NEW_STORIES -> "Kho truyện trực tuyến • Mở đọc ngay"
+                  LibraryTab.RANK -> "Bảng xếp hạng truyện & độc giả chăm chỉ"
+                }
+              Text(
+                text = statusSummary,
+                style = MaterialTheme.typography.bodySmall,
+                color = palette.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+          },
+          actions = {
+            IconButton(
+              onClick = { viewModel.toggleGlobalNightMode() },
+              modifier =
+                Modifier.minimumInteractiveComponentSize().testTag("library_night_mode_button"),
+            ) {
+              Icon(
+                imageVector =
+                  if (readerPreferences.parsedThemeMode.isNight) Icons.Rounded.LightMode
+                  else Icons.Rounded.DarkMode,
+                contentDescription = stringResource(id = R.string.reader_night_mode_toggle),
+                tint = palette.accent,
+              )
+            }
+            Spacer(modifier = Modifier.width(4.dp))
+            IconButton(
+              onClick = { showAccountSheet = true },
+              modifier = Modifier.minimumInteractiveComponentSize().testTag("account_button"),
+            ) {
+              Icon(
+                imageVector = Icons.Rounded.AccountCircle,
+                contentDescription =
+                  if (currentUser == null) "Chế độ trên máy & Đăng nhập"
+                  else "Tài khoản & Đồng bộ",
+                tint = if (currentUser == null) palette.textSecondary else palette.accent,
+              )
+            }
+          },
+        )
+      },
+      bottomBar = {
+        if (!useNavigationRail) {
+          NavigationBar(
+            containerColor = palette.surface,
+            tonalElevation = 3.dp,
+            modifier = Modifier.border(1.dp, palette.border),
           ) {
-            Icon(
-              imageVector =
-                if (readerPreferences.parsedThemeMode.isNight) Icons.Rounded.LightMode
-                else Icons.Rounded.DarkMode,
-              contentDescription = stringResource(id = R.string.reader_night_mode_toggle),
-              tint = palette.accent,
-            )
+            LibraryTab.entries.forEach { tab ->
+              val selected = selectedTab == tab
+              val icon =
+                when (tab) {
+                  LibraryTab.BOOKSHELF ->
+                    if (selected) Icons.Rounded.Bookmarks else Icons.Outlined.Bookmarks
+                  LibraryTab.NEW_STORIES ->
+                    if (selected) Icons.Rounded.AutoStories else Icons.Outlined.AutoStories
+                  LibraryTab.RANK ->
+                    if (selected) Icons.Rounded.EmojiEvents else Icons.Outlined.EmojiEvents
+                }
+              NavigationBarItem(
+                selected = selected,
+                onClick = { selectedTab = tab },
+                icon = { Icon(imageVector = icon, contentDescription = tab.label) },
+                label = { Text(tab.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                colors =
+                  NavigationBarItemDefaults.colors(
+                    selectedIconColor = palette.accent,
+                    selectedTextColor = palette.accent,
+                    indicatorColor = palette.accent.copy(alpha = 0.14f),
+                    unselectedIconColor = palette.textSecondary,
+                    unselectedTextColor = palette.textSecondary,
+                  ),
+                modifier = Modifier.testTag("nav_tab_${tab.name.lowercase()}"),
+              )
+            }
           }
-          Spacer(modifier = Modifier.width(4.dp))
-          IconButton(
-            onClick = { showAccountSheet = true },
-            modifier = Modifier.minimumInteractiveComponentSize().testTag("account_button"),
+        }
+      },
+      floatingActionButton = {
+        if (selectedTab == LibraryTab.BOOKSHELF) {
+          ExtendedFloatingActionButton(
+            onClick = {
+              relinkTargetBookId = null
+              showImportSourceSheet = true
+            },
+            containerColor = palette.accent,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+            shape = RoundedCornerShape(18.dp),
+            modifier = Modifier.heightIn(min = 54.dp).testTag("add_book_fab"),
           ) {
-            Icon(
-              imageVector = Icons.Rounded.AccountCircle,
-              contentDescription = if (currentUser == null) "Chế độ trên máy & Đăng nhập" else "Tài khoản & Đồng bộ",
-              tint = if (currentUser == null) palette.textSecondary else palette.accent,
-            )
+            Icon(Icons.Rounded.Add, contentDescription = null)
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(stringResource(id = R.string.library_add_book))
           }
-        },
-      )
-    },
-    floatingActionButton = {
-      ExtendedFloatingActionButton(
-        onClick = {
-          relinkTargetBookId = null
-          showImportSourceSheet = true
-        },
-        containerColor = palette.accent,
-        contentColor = MaterialTheme.colorScheme.onPrimary,
-        shape = RoundedCornerShape(18.dp),
-        modifier = Modifier.heightIn(min = 54.dp).testTag("add_book_fab"),
+        }
+      },
+    ) { innerPadding ->
+      Row(
+        modifier =
+          Modifier.fillMaxSize()
+            .background(
+              Brush.verticalGradient(
+                colors =
+                  listOf(palette.background, palette.surface.copy(alpha = 0.45f), palette.background)
+              )
+            )
+            .background(
+              Brush.radialGradient(
+                colors = listOf(palette.warmGlow, palette.background.copy(alpha = 0f)),
+                center = Offset(300f, 120f),
+                radius = 650f,
+              )
+            )
+            .padding(innerPadding),
       ) {
-        Icon(Icons.Rounded.Add, contentDescription = null)
-        Spacer(modifier = Modifier.width(8.dp))
-        Text(stringResource(id = R.string.library_add_book))
-      }
-    },
-  ) { innerPadding ->
-    Box(
-      modifier =
-        Modifier.fillMaxSize()
-          .background(
-            Brush.verticalGradient(
-              colors = listOf(palette.background, palette.surface.copy(alpha = 0.45f), palette.background)
-            )
-          )
-          .background(
-            Brush.radialGradient(
-              colors = listOf(palette.warmGlow, palette.background.copy(alpha = 0f)),
-              center = Offset(300f, 120f),
-              radius = 650f,
-            )
-          )
-          .padding(innerPadding),
-      contentAlignment = Alignment.TopCenter,
-    ) {
-      Column(modifier = Modifier.widthIn(max = 880.dp).fillMaxSize()) {
+        if (useNavigationRail) {
+          NavigationRail(
+            containerColor = palette.surface.copy(alpha = 0.92f),
+            modifier = Modifier.border(1.dp, palette.border),
+          ) {
+            Spacer(modifier = Modifier.height(12.dp))
+            LibraryTab.entries.forEach { tab ->
+              val selected = selectedTab == tab
+              val icon =
+                when (tab) {
+                  LibraryTab.BOOKSHELF ->
+                    if (selected) Icons.Rounded.Bookmarks else Icons.Outlined.Bookmarks
+                  LibraryTab.NEW_STORIES ->
+                    if (selected) Icons.Rounded.AutoStories else Icons.Outlined.AutoStories
+                  LibraryTab.RANK ->
+                    if (selected) Icons.Rounded.EmojiEvents else Icons.Outlined.EmojiEvents
+                }
+              NavigationRailItem(
+                selected = selected,
+                onClick = { selectedTab = tab },
+                icon = { Icon(imageVector = icon, contentDescription = tab.label) },
+                label = { Text(tab.label) },
+                colors =
+                  NavigationRailItemDefaults.colors(
+                    selectedIconColor = palette.accent,
+                    selectedTextColor = palette.accent,
+                    indicatorColor = palette.accent.copy(alpha = 0.14f),
+                    unselectedIconColor = palette.textSecondary,
+                    unselectedTextColor = palette.textSecondary,
+                  ),
+                modifier = Modifier.testTag("nav_rail_${tab.name.lowercase()}"),
+              )
+            }
+          }
+        }
+
+        Box(modifier = Modifier.weight(1f).fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+          Crossfade(
+            targetState = selectedTab,
+            modifier = Modifier.widthIn(max = 880.dp).fillMaxSize(),
+            label = "library_tab_switch",
+          ) { tab ->
+            when (tab) {
+              LibraryTab.NEW_STORIES -> {
+                NewStoriesTabContent(
+                  state = newStoriesState,
+                  openingStoryId = openingOnlineStoryId,
+                  onRefresh = { viewModel.loadNewStories() },
+                  onOpenStory = { story ->
+                    viewModel.openOnlineStory(story = story, onBookReady = onOpenBook)
+                  },
+                )
+              }
+
+              LibraryTab.RANK -> {
+                RankLeaderboardTabContent(
+                  selectedPeriod = storyRankPeriod,
+                  storyRankState = storyRankState,
+                  userRankState = userRankState,
+                  currentUserUid = currentUser?.uid,
+                  openingStoryId = openingOnlineStoryId,
+                  onSelectPeriod = viewModel::setStoryRankPeriod,
+                  onRefresh = viewModel::refreshRankTab,
+                  onOpenStory = { story ->
+                    viewModel.openOnlineStory(story = story, onBookReady = onOpenBook)
+                  },
+                )
+              }
+
+              LibraryTab.BOOKSHELF -> {
+                Column(modifier = Modifier.fillMaxSize()) {
         val availableUpdate = appUpdateState as? AppUpdateState.UpdateAvailable
         AnimatedVisibility(visible = availableUpdate != null && !updateBannerDismissed) {
           if (availableUpdate != null) {
@@ -963,7 +1124,12 @@ fun LibraryScreen(
             }
           }
         }
+              }
+            }
+          }
+        }
       }
     }
   }
+}
 }

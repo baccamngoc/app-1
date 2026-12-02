@@ -104,6 +104,7 @@ class LocalLibraryRepository(context: Context) : LibraryRepository {
   override suspend fun upsertOnlineBook(
     userId: String,
     title: String,
+    author: String,
     format: BookFormat,
     fileName: String,
     fileHash: String,
@@ -116,6 +117,7 @@ class LocalLibraryRepository(context: Context) : LibraryRepository {
     val bookId = "book_${fileHash.take(48)}"
     val now = Timestamp.now()
     val safeTitle = title.trim().take(200).ifBlank { "Truyện trực tuyến" }
+    val safeAuthor = author.trim().take(120)
     val safeFileName = fileName.trim().take(255).ifBlank { "online_book" }
     val safeFileHash = fileHash.trim().take(128)
 
@@ -125,6 +127,7 @@ class LocalLibraryRepository(context: Context) : LibraryRepository {
       val prev = updated[existingIdx]
       updated[existingIdx] =
         prev.copy(
+          author = prev.author.ifBlank { safeAuthor },
           fileName = safeFileName,
           fileHash = safeFileHash,
           fileSizeBytes = fileSizeBytes.coerceAtLeast(0L),
@@ -132,6 +135,7 @@ class LocalLibraryRepository(context: Context) : LibraryRepository {
           driveFileId = driveFileId.trim().take(128),
           sourceUrl = sourceUrl.trim().take(1024),
           googleDoc = googleDoc,
+          lastReadAt = now,
           updatedAt = now,
         )
     } else {
@@ -140,7 +144,7 @@ class LocalLibraryRepository(context: Context) : LibraryRepository {
           id = bookId,
           userId = userId,
           title = safeTitle,
-          author = "",
+          author = safeAuthor,
           format = format.name,
           fileName = safeFileName,
           fileHash = safeFileHash,

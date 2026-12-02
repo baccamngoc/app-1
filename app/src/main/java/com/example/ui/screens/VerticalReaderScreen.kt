@@ -92,6 +92,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.drive.DriveAuthHelper
@@ -171,14 +174,37 @@ fun VerticalReaderScreen(
       },
     )
 
+  val lifecycleOwner = LocalLifecycleOwner.current
+
   LaunchedEffect(toastMessage) {
     val msg = toastMessage ?: return@LaunchedEffect
     snackbarHostState.showSnackbar(msg)
     viewModel.clearToast()
   }
 
-  DisposableEffect(Unit) {
-    onDispose { viewModel.flushProgressNow() }
+  LaunchedEffect(contentState is ReaderContentState.Ready) {
+    if (contentState is ReaderContentState.Ready) {
+      viewModel.onReadingSessionResumed()
+    }
+  }
+
+  DisposableEffect(lifecycleOwner) {
+    val observer = LifecycleEventObserver { _, event ->
+      when (event) {
+        Lifecycle.Event.ON_RESUME -> viewModel.onReadingSessionResumed()
+        Lifecycle.Event.ON_PAUSE -> {
+          viewModel.onReadingSessionPaused()
+          viewModel.flushProgressNow()
+        }
+        else -> Unit
+      }
+    }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    onDispose {
+      lifecycleOwner.lifecycle.removeObserver(observer)
+      viewModel.onReadingSessionPaused()
+      viewModel.flushProgressNow()
+    }
   }
 
   Box(
@@ -258,6 +284,7 @@ fun VerticalReaderScreen(
           onToggleHud = { showHud = !showHud },
           onScrollChanged = viewModel::onScrollPositionChanged,
           onNavigateBack = {
+            viewModel.onReadingSessionPaused()
             viewModel.flushProgressNow()
             onNavigateBack()
           },

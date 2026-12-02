@@ -21,4 +21,7 @@
     <string name="action_save">Lưu</string>
     <string name="action_delete">Xóa</string>
     <string name="action_sign_out">Đăng xuất</string>
+    <string name="tab_bookshelf">Tủ sách</string>
+    <string name="tab_new_stories">Truyện mới</string>
+    <string name="tab_leaderboard">Đua rank</string>
 </resources>

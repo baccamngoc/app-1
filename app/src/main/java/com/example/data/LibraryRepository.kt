@@ -26,6 +26,7 @@ interface LibraryRepository {
   suspend fun upsertOnlineBook(
     userId: String,
     title: String,
+    author: String = "",
     format: BookFormat,
     fileName: String,
     fileHash: String,

@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Thư Viện — Tải APK Đọc Truyện Giấy Ấm cho Android</title>
+  <title>Thư Viện — Đọc Truyện, Bảng Xếp Hạng &amp; Tải APK Android</title>
   <meta
     name="description"
-    content="Tải ứng dụng Thư Viện (.apk) mới nhất cho Android. Đọc thẳng MOBI, AZW3, EPUB, PDF, Word, TXT và tệp nén ZIP, CBZ, 7Z, RAR; duyệt Google Drive và đồng bộ tiến độ đọc."
+    content="Cổng Thư Viện đọc truyện giấy ấm trên web, theo dõi bảng xếp hạng điểm, phút đọc, số sách hoàn thành từ D1 và tải ứng dụng Android APK mới nhất."
   />
   <meta name="theme-color" content="#FBF6EC" id="meta-theme-color" />
   <link rel="icon" type="image/jpeg" href="/assets/app-icon.jpg" />
@@ -33,11 +33,33 @@
         />
         <div class="brand-text">
           <span class="brand-name">Thư Viện</span>
-          <span class="brand-sub">Đọc Truyện Giấy Ấm • Android APK</span>
+          <span class="brand-sub">Giấy Ấm • D1 Reader &amp; APK</span>
         </div>
       </a>
 
+      <nav class="top-nav" aria-label="Điều hướng chính">
+        <button type="button" class="nav-tab is-active" data-tab="stories" id="nav-tab-stories">
+          Truyện Mới
+        </button>
+        <button type="button" class="nav-tab" data-tab="rank" id="nav-tab-rank">
+          Đua Rank
+        </button>
+        <button type="button" class="nav-tab" data-tab="apk" id="nav-tab-apk">
+          Tải APK
+        </button>
+      </nav>
+
       <div class="header-actions">
+        <button
+          id="profile-chip-btn"
+          type="button"
+          class="profile-chip"
+          title="Gắn UID tài khoản Google để cộng điểm, phút đọc &amp; số sách khi đọc trên web"
+        >
+          <span class="profile-dot" aria-hidden="true"></span>
+          <span id="active-uid-label">Chế độ khách</span>
+        </button>
+
         <button
           id="theme-toggle"
           type="button"
@@ -55,178 +77,299 @@
         </button>
       </div>
     </div>
+
+    <div class="mobile-nav container" aria-label="Điều hướng di động">
+      <button type="button" class="nav-tab is-active" data-tab="stories">Truyện Mới</button>
+      <button type="button" class="nav-tab" data-tab="rank">Đua Rank</button>
+      <button type="button" class="nav-tab" data-tab="apk">Tải APK</button>
+    </div>
   </header>
 
   <main class="container main-content">
-    <section class="hero-card" aria-labelledby="hero-title">
-      <div class="hero-copy">
-        <div class="badge-row">
-          <span class="pill pill-accent" id="version-pill">Đang kiểm tra bản mới…</span>
-          <span class="pill pill-neutral" id="repo-pill">GitHub Releases</span>
+    <!-- TAB 1: TRUYỆN MỚI & ĐỌC TRÊN WEB -->
+    <section id="panel-stories" class="tab-panel" aria-labelledby="stories-heading">
+      <div class="section-banner">
+        <div>
+          <div class="badge-row">
+            <span class="pill pill-accent">Đồng bộ Cloudflare D1</span>
+            <span class="pill pill-neutral" id="stories-count-pill">Đang tải kho truyện…</span>
+          </div>
+          <h1 id="stories-heading" class="section-title">Kho Truyện Mới &amp; Đọc Ngay</h1>
+          <p class="section-subtitle">
+            Mở đọc trực tiếp trên trình duyệt hoặc chuyển sang ứng dụng Android Thư Viện. Khi đã gắn UID tài khoản,
+            lượt xem, phút đọc (<code>read_minutes</code>) và sách hoàn thành (<code>books_read</code>) sẽ tự động đồng bộ vào D1.
+          </p>
+        </div>
+        <button type="button" class="btn btn-primary" id="jump-apk-btn">
+          Tải App Android (.apk)
+        </button>
+      </div>
+
+      <div class="toolbar-row">
+        <label class="search-wrap" for="story-search-input">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="8" />
+            <path d="m21 21-4.3-4.3" />
+          </svg>
+          <input
+            id="story-search-input"
+            type="search"
+            placeholder="Tìm tên truyện, tác giả…"
+            autocomplete="off"
+          />
+        </label>
+        <button type="button" class="btn btn-secondary" id="refresh-stories-btn">
+          Làm mới
+        </button>
+      </div>
+
+      <div id="stories-status" class="status-box hidden" aria-live="polite"></div>
+      <div id="stories-grid" class="stories-grid" aria-live="polite"></div>
+    </section>
+
+    <!-- TAB 2: ĐUA RANK (TRUYỆN & ĐỘC GIẢ) -->
+    <section id="panel-rank" class="tab-panel hidden" aria-labelledby="rank-heading">
+      <div class="section-banner">
+        <div>
+          <div class="badge-row">
+            <span class="pill pill-accent">Bảng Xếp Hạng D1</span>
+            <span class="pill pill-neutral">Điểm • Phút đọc • Sách đã đọc</span>
+          </div>
+          <h1 id="rank-heading" class="section-title">Đua Rank Truyện &amp; Độc Giả</h1>
+          <p class="section-subtitle">
+            Theo dõi top truyện nổi bật theo ngày, tuần, tháng và vinh danh những độc giả chăm chỉ nhất qua tổng điểm,
+            số phút đọc và số sách đã hoàn thành.
+          </p>
+        </div>
+        <button type="button" class="btn btn-secondary" id="refresh-rank-btn">
+          Cập nhật BXH
+        </button>
+      </div>
+
+      <div class="rank-controls">
+        <div class="segmented-switch" role="tablist" aria-label="Loại bảng xếp hạng">
+          <button
+            type="button"
+            class="seg-btn is-active"
+            id="subtab-stories-btn"
+            role="tab"
+            aria-selected="true"
+          >
+            BXH Truyện
+          </button>
+          <button
+            type="button"
+            class="seg-btn"
+            id="subtab-readers-btn"
+            role="tab"
+            aria-selected="false"
+          >
+            Độc Giả Chăm Chỉ
+          </button>
         </div>
 
-        <h1 id="hero-title" class="hero-title">Không gian đọc truyện giấy ấm trên Android</h1>
-        <p class="hero-subtitle">
-          Mở thẳng <strong>MOBI, AZW3, EPUB, PDF, Word, TXT</strong> và đọc trực tiếp bên trong tệp nén
-          <strong>ZIP, CBZ, 7Z, RAR</strong> không cần giải nén. Hỗ trợ duyệt Google Drive, dán link chia sẻ và
-          4 chế độ nền bảo vệ mắt.
-        </p>
+        <div class="period-chips" id="rank-period-chips">
+          <button type="button" class="chip-btn" data-period="day">Ngày</button>
+          <button type="button" class="chip-btn is-active" data-period="week">Tuần</button>
+          <button type="button" class="chip-btn" data-period="month">Tháng</button>
+          <button type="button" class="chip-btn" data-period="all">Tất cả</button>
+        </div>
+      </div>
 
-        <div class="release-box" id="release-box" aria-live="polite">
-          <div class="release-meta-row">
-            <div class="meta-item">
-              <span class="meta-label">Tệp cài đặt</span>
-              <span class="meta-value" id="apk-filename">Đang tìm tệp .apk…</span>
-            </div>
-            <div class="meta-item">
-              <span class="meta-label">Dung lượng</span>
-              <span class="meta-value" id="apk-size">—</span>
-            </div>
-            <div class="meta-item">
-              <span class="meta-label">Phát hành</span>
-              <span class="meta-value" id="apk-date">—</span>
-            </div>
+      <div id="rank-status" class="status-box hidden" aria-live="polite"></div>
+      <div id="rank-stories-list" class="rank-list"></div>
+      <div id="rank-readers-list" class="rank-list hidden"></div>
+    </section>
+
+    <!-- TAB 3: TẢI APK ANDROID -->
+    <section id="panel-apk" class="tab-panel hidden" aria-labelledby="hero-title">
+      <section class="hero-card">
+        <div class="hero-copy">
+          <div class="badge-row">
+            <span class="pill pill-accent" id="version-pill">Đang kiểm tra bản mới…</span>
+            <span class="pill pill-neutral" id="repo-pill">GitHub Releases</span>
+            <span class="pill pill-neutral hidden" id="apk-downloads-pill">0 lượt tải</span>
           </div>
 
-          <p class="release-status" id="release-status">
-            Đang tự động lấy bản phát hành mới nhất từ GitHub Releases…
+          <h1 id="hero-title" class="hero-title">Không gian đọc truyện giấy ấm trên Android</h1>
+          <p class="hero-subtitle">
+            Mở thẳng <strong>MOBI, AZW3, EPUB, PDF, Word, TXT</strong> và đọc trực tiếp bên trong tệp nén
+            <strong>ZIP, CBZ, 7Z, RAR</strong> không cần giải nén. Tự động đồng bộ tiến độ đọc, điểm đua rank,
+            <code>read_minutes</code> và <code>books_read</code> với tài khoản Google.
           </p>
 
-          <div class="cta-group">
-            <a
-              id="download-apk-btn"
-              class="btn btn-primary"
-              href="https://github.com/baccamngoc/app-1/releases/latest"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                <polyline points="7 10 12 15 17 10" />
-                <line x1="12" y1="15" x2="12" y2="3" />
-              </svg>
-              <span id="download-btn-label">Tải APK Mới Nhất</span>
-            </a>
+          <div class="release-box" id="release-box" aria-live="polite">
+            <div class="release-meta-row">
+              <div class="meta-item">
+                <span class="meta-label">Tệp cài đặt</span>
+                <span class="meta-value" id="apk-filename">Đang tìm tệp .apk…</span>
+              </div>
+              <div class="meta-item">
+                <span class="meta-label">Dung lượng</span>
+                <span class="meta-value" id="apk-size">—</span>
+              </div>
+              <div class="meta-item">
+                <span class="meta-label">Phát hành</span>
+                <span class="meta-value" id="apk-date">—</span>
+              </div>
+            </div>
 
-            <button
-              id="copy-link-btn"
-              type="button"
-              class="btn btn-secondary"
-              disabled
-            >
-              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
-                <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
-              </svg>
-              <span id="copy-btn-label">Sao chép link tải</span>
-            </button>
+            <p class="release-status" id="release-status">
+              Đang tự động lấy bản phát hành mới nhất từ GitHub Releases…
+            </p>
 
-            <a
-              id="releases-page-link"
-              class="btn btn-ghost"
-              href="https://github.com/baccamngoc/app-1/releases"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              <span>Tất cả phiên bản</span>
-              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M7 17 17 7" />
-                <path d="M7 7h10v10" />
-              </svg>
-            </a>
+            <div class="cta-group">
+              <a
+                id="download-apk-btn"
+                class="btn btn-primary"
+                href="https://github.com/baccamngoc/app-1/releases/latest"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                  <polyline points="7 10 12 15 17 10" />
+                  <line x1="12" y1="15" x2="12" y2="3" />
+                </svg>
+                <span id="download-btn-label">Tải APK Mới Nhất</span>
+              </a>
+
+              <button id="copy-link-btn" type="button" class="btn btn-secondary" disabled>
+                <span id="copy-btn-label">Sao chép link tải</span>
+              </button>
+
+              <a
+                id="releases-page-link"
+                class="btn btn-ghost"
+                href="https://github.com/baccamngoc/app-1/releases"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <span>Tất cả phiên bản</span>
+              </a>
+            </div>
           </div>
         </div>
-      </div>
 
-      <div class="hero-visual">
-        <div class="bookshelf-frame">
-          <img
-            src="/assets/bookshelf-hero.jpg"
-            alt="Minh họa kệ sách giấy ấm của ứng dụng Thư Viện"
-            class="bookshelf-img"
-            width="520"
-            height="390"
-          />
-          <div class="bookshelf-caption">
-            <span class="caption-tag">Android 7.0+ (API 24+)</span>
-            <span class="caption-note">Cài đè giữ nguyên truyện &amp; dấu trang</span>
+        <div class="hero-visual">
+          <div class="bookshelf-frame">
+            <img
+              src="/assets/bookshelf-hero.jpg"
+              alt="Minh họa kệ sách giấy ấm của ứng dụng Thư Viện"
+              class="bookshelf-img"
+              width="520"
+              height="390"
+            />
+            <div class="bookshelf-caption">
+              <span class="caption-tag">Android 7.0+ (API 24+)</span>
+              <span class="caption-note">Cài đè giữ nguyên truyện &amp; dấu trang</span>
+            </div>
           </div>
         </div>
-      </div>
-    </section>
+      </section>
 
-    <section class="notes-card hidden" id="release-notes-card" aria-labelledby="notes-heading">
-      <div class="section-head">
-        <h2 id="notes-heading">Ghi chú phát hành</h2>
-        <button id="refresh-release-btn" type="button" class="text-btn">Làm mới</button>
-      </div>
-      <div id="release-notes-body" class="notes-body"></div>
-    </section>
-
-    <section class="features-grid" aria-label="Tính năng nổi bật">
-      <article class="feature-card">
-        <div class="feature-icon" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20" />
-          </svg>
+      <section class="notes-card hidden" id="release-notes-card" aria-labelledby="notes-heading">
+        <div class="section-head">
+          <h2 id="notes-heading">Ghi chú phát hành</h2>
+          <button id="refresh-release-btn" type="button" class="text-btn">Làm mới</button>
         </div>
-        <h3>Đọc đa định dạng &amp; file nén</h3>
-        <p>Đọc thẳng MOBI, AZW3, EPUB, PDF, DOCX, TXT, HTML và truyện tranh/sách nén ZIP, CBZ, 7Z, RAR không cần giải nén.</p>
-      </article>
+        <div id="release-notes-body" class="notes-body"></div>
+      </section>
 
-      <article class="feature-card">
-        <div class="feature-icon" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z" />
-          </svg>
-        </div>
-        <h3>Google Drive &amp; Chế độ máy</h3>
-        <p>Duyệt kho Drive trong app, dán link chia sẻ trực tiếp hoặc mở file trên điện thoại ngay cả khi không đăng nhập.</p>
-      </article>
-
-      <article class="feature-card">
-        <div class="feature-icon" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="5" />
-            <path d="M12 1v2m0 18v2M4.22 4.22l1.42 1.42m12.72 12.72 1.42 1.42M1 12h2m18 0h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42" />
-          </svg>
-        </div>
-        <h3>Tối ưu đọc lâu không mỏi mắt</h3>
-        <p>4 bảng nền Giấy ấm, Sepia, Ban đêm và OLED kèm lọc ánh sáng xanh, tùy chỉnh phông chữ và lề đọc theo thời gian thực.</p>
-      </article>
-    </section>
-
-    <section class="install-card" aria-labelledby="install-heading">
-      <h2 id="install-heading">Hướng dẫn cài đặt nhanh trên Android</h2>
-      <ol class="steps-list">
-        <li>
-          <span class="step-num">1</span>
-          <div>
-            <strong>Tải tệp APK mới nhất</strong>
-            <p>Nhấn nút <em>Tải APK Mới Nhất</em> ở trên để tải tệp <code>ThuVien-v*.apk</code> về điện thoại.</p>
-          </div>
-        </li>
-        <li>
-          <span class="step-num">2</span>
-          <div>
-            <strong>Cho phép cài từ nguồn trình duyệt</strong>
-            <p>Mở tệp vừa tải và bật <em>Cho phép từ nguồn này</em> nếu Android yêu cầu xác nhận lần đầu.</p>
-          </div>
-        </li>
-        <li>
-          <span class="step-num">3</span>
-          <div>
-            <strong>Cài đặt đè giữ nguyên dữ liệu</strong>
-            <p>Nếu đã có sẵn app Thư Viện từ cùng chữ ký phát hành, bạn có thể cài đè trực tiếp mà không mất truyện hay tiến độ đọc.</p>
-          </div>
-        </li>
-      </ol>
+      <section class="install-card" aria-labelledby="install-heading">
+        <h2 id="install-heading">Hướng dẫn cài đặt nhanh trên Android</h2>
+        <ol class="steps-list">
+          <li>
+            <span class="step-num">1</span>
+            <div>
+              <strong>Tải tệp APK mới nhất</strong>
+              <p>Nhấn nút <em>Tải APK Mới Nhất</em> ở trên để tải tệp <code>ThuVien-v*.apk</code> về điện thoại.</p>
+            </div>
+          </li>
+          <li>
+            <span class="step-num">2</span>
+            <div>
+              <strong>Cho phép cài từ nguồn trình duyệt</strong>
+              <p>Mở tệp vừa tải và bật <em>Cho phép từ nguồn này</em> nếu Android yêu cầu xác nhận lần đầu.</p>
+            </div>
+          </li>
+          <li>
+            <span class="step-num">3</span>
+            <div>
+              <strong>Cài đè giữ nguyên dữ liệu</strong>
+              <p>Nếu đã cài bản Thư Viện cùng chữ ký phát hành, bạn có thể cập nhật trực tiếp mà không mất truyện hay tiến độ đọc.</p>
+            </div>
+          </li>
+        </ol>
+      </section>
     </section>
   </main>
 
+  <!-- MODAL ĐỌC TRUYỆN TRÊN WEB -->
+  <div id="reader-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="reader-modal-title">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <div class="modal-title-group">
+          <span class="pill pill-accent" id="reader-format-pill">EPUB</span>
+          <h2 id="reader-modal-title" class="modal-title">Đang mở truyện…</h2>
+          <p id="reader-modal-author" class="modal-subtitle"></p>
+        </div>
+        <div class="modal-header-actions">
+          <span class="timer-pill" id="reader-timer-pill">0 phút phiên này</span>
+          <button type="button" class="btn btn-secondary" id="reader-complete-btn">
+            Hoàn thành (+1 sách)
+          </button>
+          <button type="button" class="icon-btn" id="reader-close-btn" aria-label="Đóng trình đọc">
+            ✕
+          </button>
+        </div>
+      </div>
+
+      <div id="reader-body" class="reader-body">
+        <p class="reader-notice">Đang tải nội dung truyện…</p>
+      </div>
+
+      <div class="modal-footer">
+        <span id="reader-sync-status" class="footer-note">
+          Tiến độ đọc sẽ lưu khi đóng trình đọc hoặc nhấn Hoàn thành.
+        </span>
+        <a
+          id="reader-download-file-link"
+          class="btn btn-primary"
+          href="#"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          Tải tệp gốc mở bằng App
+        </a>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL GẮN HỒ SƠ ĐỌC (UID) -->
+  <div id="profile-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="profile-modal-title">
+    <div class="modal-sheet modal-sheet-sm">
+      <div class="modal-header">
+        <div>
+          <h2 id="profile-modal-title" class="modal-title">Hồ sơ đồng bộ D1</h2>
+          <p class="modal-subtitle">Nhập UID tài khoản Google hoặc chọn trực tiếp từ BXH Độc Giả.</p>
+        </div>
+        <button type="button" class="icon-btn" id="profile-close-btn" aria-label="Đóng hộp thoại hồ sơ">✕</button>
+      </div>
+      <div class="profile-form">
+        <label class="field-label" for="profile-uid-input">UID người dùng (bảng users trên D1)</label>
+        <input id="profile-uid-input" class="text-input" type="text" placeholder="Ví dụ: uid từ Firebase Auth…" />
+        <div class="cta-group">
+          <button type="button" class="btn btn-primary" id="profile-save-btn">Lưu hồ sơ</button>
+          <button type="button" class="btn btn-secondary" id="profile-clear-btn">Dùng chế độ khách</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <footer class="site-footer">
     <div class="container footer-inner">
-      <span>Thư Viện Reader • Phát hành tự động qua GitHub Releases</span>
+      <span>Thư Viện Reader • Cloudflare Workers + D1 + GitHub Releases</span>
       <span class="footer-links">
         <a id="footer-repo-link" href="https://github.com/baccamngoc/app-1" target="_blank" rel="noopener noreferrer">Mã nguồn GitHub</a>
       </span>

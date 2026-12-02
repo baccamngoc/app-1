@@ -33,6 +33,7 @@ import com.example.data.LocalLibraryRepository
 import com.example.model.ReaderThemeMode
 import com.example.reader.engine.BookStorageManager
 import com.example.ui.auth.authStateFlow
+import com.example.ui.auth.syncFirebaseUserToTruyenApi
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.VerticalReaderScreen
@@ -83,10 +84,13 @@ fun AppContent(authOverride: FirebaseAuth? = null) {
   var isGuestMode by remember { mutableStateOf(prefs.getBoolean(KEY_GUEST_MODE, false)) }
   var pendingOpenDriveAfterSignIn by remember { mutableStateOf(false) }
 
-  LaunchedEffect(user) {
-    if (user != null && isGuestMode) {
-      prefs.edit().putBoolean(KEY_GUEST_MODE, false).apply()
-      isGuestMode = false
+  LaunchedEffect(user?.uid) {
+    if (user != null) {
+      syncFirebaseUserToTruyenApi(user, this)
+      if (isGuestMode) {
+        prefs.edit().putBoolean(KEY_GUEST_MODE, false).apply()
+        isGuestMode = false
+      }
     }
   }
 
@@ -211,6 +215,7 @@ private fun ReaderAppShell(
           viewModel = readerViewModel,
           onNavigateBack = {
             libraryViewModel.refreshStorageAndIndices()
+            libraryViewModel.refreshUserRankIfLoaded()
             navController.popBackStack()
           },
         )

@@ -18,6 +18,11 @@ import com.example.model.CloudReaderPreferences
 import com.example.model.LibraryBookUi
 import com.example.model.ReaderThemeMode
 import com.example.model.StorageStats
+import com.example.network.StoryItem
+import com.example.network.TruyenApiClient
+import com.example.network.TruyenApiService
+import com.example.network.UserRankItem
+import com.example.network.ViewBody
 import com.example.reader.engine.BookStorageManager
 import com.example.reader.engine.ParsedBookMetadata
 import com.example.update.AppUpdateCheckResult
@@ -25,6 +30,7 @@ import com.example.update.AppUpdateManager
 import com.example.update.ReleaseUpdateInfo
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -73,16 +79,44 @@ sealed interface AppUpdateState {
   data class Error(val message: String) : AppUpdateState
 }
 
+enum class LibraryTab(val label: String) {
+  BOOKSHELF("Tủ sách"),
+  NEW_STORIES("Truyện mới"),
+  RANK("Đua rank"),
+}
+
+enum class StoryRankPeriod(val apiValue: String, val label: String) {
+  DAY("day", "Ngày"),
+  WEEK("week", "Tuần"),
+  MONTH("month", "Tháng"),
+  ALL("all", "Tất cả"),
+}
+
+enum class RankSubTab(val label: String) {
+  STORIES("BXH Truyện"),
+  READERS("Độc giả chăm chỉ"),
+}
+
+sealed interface RemoteListState<out T> {
+  data object Loading : RemoteListState<Nothing>
+  data class Success<out T>(val items: List<T>) : RemoteListState<T>
+  data class Error(val message: String) : RemoteListState<Nothing>
+}
+
 class LibraryViewModel(
   private val repository: LibraryRepository,
   private val storageManager: BookStorageManager,
   private val currentUserId: String,
   private val driveClient: GoogleDriveClient = GoogleDriveClient(),
   private val updateManager: AppUpdateManager? = null,
+  private val apiService: TruyenApiService = TruyenApiClient.service,
 ) : ViewModel() {
 
   val isGuestMode: Boolean
     get() = currentUserId == GUEST_USER_ID
+
+  val activeUserUidForApi: String?
+    get() = if (isGuestMode) null else currentUserId
 
   private val _localIndexRefresh = MutableStateFlow(storageManager.getLocalEntries())
   private val _onlineCacheIndexRefresh = MutableStateFlow(storageManager.getOnlineCacheEntries())
@@ -142,6 +176,27 @@ class LibraryViewModel(
 
   private val _driveError = MutableStateFlow<String?>(null)
   val driveError: StateFlow<String?> = _driveError.asStateFlow()
+
+  // Online catalog & leaderboard (Cloudflare Workers + D1 API)
+  private val _newStoriesState =
+    MutableStateFlow<RemoteListState<StoryItem>>(RemoteListState.Loading)
+  val newStoriesState: StateFlow<RemoteListState<StoryItem>> = _newStoriesState.asStateFlow()
+  private var hasAttemptedNewStoriesLoad = false
+
+  private val _storyRankPeriod = MutableStateFlow(StoryRankPeriod.WEEK)
+  val storyRankPeriod: StateFlow<StoryRankPeriod> = _storyRankPeriod.asStateFlow()
+
+  private val _storyRankState =
+    MutableStateFlow<RemoteListState<StoryItem>>(RemoteListState.Loading)
+  val storyRankState: StateFlow<RemoteListState<StoryItem>> = _storyRankState.asStateFlow()
+
+  private val _userRankState =
+    MutableStateFlow<RemoteListState<UserRankItem>>(RemoteListState.Loading)
+  val userRankState: StateFlow<RemoteListState<UserRankItem>> = _userRankState.asStateFlow()
+  private var hasAttemptedRankLoad = false
+
+  private val _openingOnlineStoryId = MutableStateFlow<Int?>(null)
+  val openingOnlineStoryId: StateFlow<Int?> = _openingOnlineStoryId.asStateFlow()
 
   val readerPreferences: StateFlow<CloudReaderPreferences> =
     repository
@@ -920,6 +975,227 @@ class LibraryViewModel(
         horizontalMarginDp = prefs.horizontalMarginDp.toInt(),
         warmFilterPercent = prefs.warmFilterPercent.toInt(),
       )
+    }
+  }
+
+  // --- Online Catalog (Truyện Mới), Leaderboard (Đua Rank) & View Tracking ---
+
+  fun ensureNewStoriesLoaded() {
+    if (!hasAttemptedNewStoriesLoad) {
+      loadNewStories()
+    }
+  }
+
+  fun loadNewStories(limit: Int = 30) {
+    hasAttemptedNewStoriesLoad = true
+    viewModelScope.launch {
+      _newStoriesState.value = RemoteListState.Loading
+      try {
+        val response = apiService.getNewStories(limit = limit)
+        if (response.success) {
+          _newStoriesState.value = RemoteListState.Success(response.data)
+        } else {
+          _newStoriesState.value = RemoteListState.Error("Không thể tải danh sách truyện mới.")
+        }
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        _newStoriesState.value =
+          RemoteListState.Error(e.localizedMessage ?: "Không thể kết nối máy chủ truyện mới.")
+      }
+    }
+  }
+
+  fun ensureRankTabLoaded() {
+    if (!hasAttemptedRankLoad) {
+      refreshRankTab()
+    }
+  }
+
+  fun setStoryRankPeriod(period: StoryRankPeriod) {
+    if (_storyRankPeriod.value == period && _storyRankState.value is RemoteListState.Success) {
+      return
+    }
+    _storyRankPeriod.value = period
+    loadStoryRank(period)
+  }
+
+  fun refreshRankTab() {
+    hasAttemptedRankLoad = true
+    loadStoryRank(_storyRankPeriod.value)
+    loadUserRank()
+  }
+
+  fun loadStoryRank(period: StoryRankPeriod = _storyRankPeriod.value) {
+    hasAttemptedRankLoad = true
+    viewModelScope.launch {
+      _storyRankState.value = RemoteListState.Loading
+      try {
+        val response = apiService.getStoryRank(type = period.apiValue)
+        if (response.success) {
+          _storyRankState.value = RemoteListState.Success(response.data)
+        } else {
+          _storyRankState.value = RemoteListState.Error("Không thể tải bảng xếp hạng truyện.")
+        }
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        _storyRankState.value =
+          RemoteListState.Error(e.localizedMessage ?: "Không thể tải bảng xếp hạng truyện.")
+      }
+    }
+  }
+
+  fun loadUserRank() {
+    hasAttemptedRankLoad = true
+    viewModelScope.launch {
+      _userRankState.value = RemoteListState.Loading
+      try {
+        val response = apiService.getUserRank()
+        if (response.success) {
+          _userRankState.value = RemoteListState.Success(response.data)
+        } else {
+          _userRankState.value = RemoteListState.Error("Không thể tải bảng xếp hạng độc giả.")
+        }
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        _userRankState.value =
+          RemoteListState.Error(e.localizedMessage ?: "Không thể tải bảng xếp hạng độc giả.")
+      }
+    }
+  }
+
+  fun refreshUserRankIfLoaded() {
+    if (!hasAttemptedRankLoad) return
+    viewModelScope.launch {
+      runCatching { apiService.getUserRank() }
+        .onSuccess { response ->
+          if (response.success) {
+            _userRankState.value = RemoteListState.Success(response.data)
+          }
+        }
+    }
+  }
+
+  fun openOnlineStory(story: StoryItem, onBookReady: (String) -> Unit) {
+    val cleanUrl = story.file_url.trim()
+    if (!cleanUrl.startsWith("https://", ignoreCase = true) &&
+      !cleanUrl.startsWith("http://", ignoreCase = true)
+    ) {
+      _snackbarMessage.value = "Liên kết tệp truyện chưa hợp lệ."
+      return
+    }
+    if (_openingOnlineStoryId.value != null) return
+
+    // Record view & award +1 rank point in background
+    recordStoryViewAsync(story.id)
+
+    viewModelScope.launch {
+      _openingOnlineStoryId.value = story.id
+      try {
+        val token = _driveAccessToken.value ?: DriveTokenCache.accessToken
+        val inspected =
+          runCatching {
+            driveClient.inspectOnlineLink(rawUrl = cleanUrl, accessToken = token)
+          }.getOrNull()
+
+        val fallbackName =
+          cleanUrl.substringBefore('?').substringAfterLast('/').takeIf { it.isNotBlank() }
+            ?: "${story.title}.epub"
+        val fallbackExt = fallbackName.substringAfterLast('.', "").lowercase()
+        val fallbackFormat = BookFormat.fromExtension(fallbackExt) ?: BookFormat.EPUB
+
+        val fileName = inspected?.fileName ?: fallbackName
+        val format = inspected?.format ?: fallbackFormat
+        val driveFileId = inspected?.driveFileId.orEmpty()
+        val sourceUrl = inspected?.sourceUrl ?: cleanUrl
+        val googleDoc = inspected?.googleDoc ?: false
+        val sizeBytes = inspected?.sizeBytes ?: 0L
+        val fileHash =
+          if (driveFileId.isNotBlank()) "drive_$driveFileId"
+          else "story_${story.id}_${BookStorageManager.hashString(sourceUrl).take(18)}"
+        val sourceType =
+          if (driveFileId.isNotBlank()) BookSourceType.DRIVE_FILE else BookSourceType.URL_LINK
+
+        repository
+          .upsertOnlineBook(
+            userId = currentUserId,
+            title = story.title,
+            author = story.author.orEmpty(),
+            format = format,
+            fileName = fileName,
+            fileHash = fileHash,
+            fileSizeBytes = sizeBytes,
+            sourceType = sourceType,
+            driveFileId = driveFileId,
+            sourceUrl = sourceUrl,
+            googleDoc = googleDoc,
+          )
+          .onSuccess { bookId ->
+            onBookReady(bookId)
+          }
+          .onFailure { err ->
+            _snackbarMessage.value = err.localizedMessage ?: "Không thể mở truyện trực tuyến."
+          }
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        _snackbarMessage.value = e.localizedMessage ?: "Không thể mở truyện trực tuyến."
+      } finally {
+        _openingOnlineStoryId.value = null
+      }
+    }
+  }
+
+  private fun recordStoryViewAsync(storyId: Int) {
+    val uid = activeUserUidForApi
+    incrementLocalStoryViews(storyId, uid)
+    viewModelScope.launch(Dispatchers.IO) {
+      runCatching {
+        apiService.recordStoryView(ViewBody(story_id = storyId, uid = uid))
+      }
+    }
+  }
+
+  private fun incrementLocalStoryViews(storyId: Int, uid: String?) {
+    val newState = _newStoriesState.value
+    if (newState is RemoteListState.Success) {
+      _newStoriesState.value =
+        RemoteListState.Success(
+          newState.items.map { item ->
+            if (item.id == storyId) item.copy(total_views = item.total_views + 1) else item
+          }
+        )
+    }
+    val rankState = _storyRankState.value
+    if (rankState is RemoteListState.Success) {
+      _storyRankState.value =
+        RemoteListState.Success(
+          rankState.items.map { item ->
+            if (item.id == storyId) {
+              item.copy(
+                total_views = item.total_views + 1,
+                period_views = item.period_views + 1,
+              )
+            } else {
+              item
+            }
+          }
+        )
+    }
+    if (!uid.isNullOrBlank()) {
+      val readerState = _userRankState.value
+      if (readerState is RemoteListState.Success) {
+        _userRankState.value =
+          RemoteListState.Success(
+            readerState.items
+              .map { reader ->
+                if (reader.uid == uid) reader.copy(points = reader.points + 1) else reader
+              }
+              .sortedByDescending { it.points }
+          )
+      }
     }
   }
 
